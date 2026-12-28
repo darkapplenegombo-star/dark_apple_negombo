@@ -1,0 +1,8 @@
+/pos.js
+*.md
+firebase.json
+.firebaserc
+firestore.rules
+*.zip
+*.json.bak
+PhoneMaster_Backup_*.json

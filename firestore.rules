@@ -1,0 +1,172 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// This security rules file assumes the following data structure
+// for the Dark Apple Negombo POS MINI app (project: pos-system-47e0c):
+//
+// Collection path: shops/{userId}/pos_data
+// Document ID: snapshot (single snapshot document per shop owner)
+// Full path: shops/{userId}/pos_data/snapshot
+// Access: Authenticated shop owner only (Firebase Email/Password Auth)
+//
+// Fields (all required on create & update, strict allowlist):
+//   - version: number (required, 1..100) - snapshot schema version (currently 2)
+//   - updatedAt: string (required, ISO 8601, 10..64 chars) - last sync timestamp
+//   - deviceId: string (required, 1..128 chars) - originating browser/device identifier
+//   - customers: list (required, max 5000 items) - customer records (PII, owner-only)
+//   - products: list (required, max 5000 items) - inventory/product catalog
+//   - sales: list (required, max 10000 items) - sales & invoice records
+//   - creditLedger: list (required, max 10000 items) - customer credit ledger entries
+//   - purchases: list (required, max 5000 items) - purchase order records
+//   - suppliers: list (required, max 2000 items) - supplier directory (PII, owner-only)
+//   - repairs: list (required, max 5000 items) - repair job notes
+//   - users: list (required, max 200 items) - local POS staff records (owner-only)
+//   - settings: list (required, max 500 items) - app configuration key/value entries
+//
+// Note: All PII (customers, suppliers, local POS users) is strictly
+// isolated under the owning shop's UID and is never publicly readable
+// or readable by other authenticated accounts.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the target shop path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify all required keys exist on the incoming document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Verify the incoming document contains only explicitly allowed keys
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate string type and length bounds
+    function validStringLength(value, minLen, maxLen) {
+      return value is string &&
+             value.size() >= minLen &&
+             value.size() <= maxLen;
+    }
+
+    // Validate ISO 8601 date-time string format (YYYY-MM-DDTHH:MM:SS...)
+    // Note: Validates format only, not calendar logic (e.g. Feb 31).
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 10 &&
+             dateStr.size() <= 64 &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    // Validate list type and enforce an upper bound to reduce DoS risk
+    function isValidList(listData, maxSize) {
+      return listData is list && listData.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators (called in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidSnapshot(data) {
+      let allowedKeys = [
+        'version',
+        'updatedAt',
+        'deviceId',
+        'customers',
+        'products',
+        'sales',
+        'creditLedger',
+        'purchases',
+        'suppliers',
+        'repairs',
+        'users',
+        'settings'
+      ];
+
+      return data is map &&
+             data.keys().size() <= 30 &&
+             hasOnlyAllowedFields(allowedKeys) &&
+             hasRequiredFields(allowedKeys) &&
+             data.version is number &&
+             data.version >= 1 &&
+             data.version <= 100 &&
+             isValidDateString(data.updatedAt) &&
+             validStringLength(data.deviceId, 1, 128) &&
+             isValidList(data.customers, 5000) &&
+             isValidList(data.products, 5000) &&
+             isValidList(data.sales, 10000) &&
+             isValidList(data.creditLedger, 10000) &&
+             isValidList(data.purchases, 5000) &&
+             isValidList(data.suppliers, 2000) &&
+             isValidList(data.repairs, 5000) &&
+             isValidList(data.users, 200) &&
+             isValidList(data.settings, 500);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // One document per record: shops/{userId}/{table}/{docId}
+    // (this is where the app stores everything)
+    function isRecordTable(table) {
+      return table in ['customers', 'products', 'sales', 'creditLedger',
+                       'purchases', 'suppliers', 'repairs', 'users'];
+    }
+
+    match /shops/{userId}/{table}/{docId} {
+      allow read: if isOwner(userId) && (isRecordTable(table) || table == 'settings');
+      allow create, update: if isOwner(userId) && (
+        (isRecordTable(table) && request.resource.data.id is number
+          && string(request.resource.data.id) == docId) ||
+        (table == 'settings' && request.resource.data.key == docId)
+      );
+      allow delete: if isOwner(userId) && (isRecordTable(table) || table == 'settings');
+    }
+
+    // Reserves invoice, job, GRN, customer and user numbers against double use
+    match /shops/{userId}/pos_unique/{claimId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && hasOnlyAllowedFields(['id']) && request.resource.data.id is number;
+    }
+
+    // Marks that the old snapshot has been imported
+    match /shops/{userId}/pos_meta/import {
+      allow read, create: if isOwner(userId);
+    }
+
+    // OLD VERSION ONLY: the single snapshot the app used before. Read once for import.
+    // Single POS snapshot document scoped strictly to the shop owner's UID
+    match /shops/{userId}/pos_data/snapshot {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidSnapshot(request.resource.data);
+      allow update: if isOwner(userId) && isValidSnapshot(request.resource.data);
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny All Unmatched Paths
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
