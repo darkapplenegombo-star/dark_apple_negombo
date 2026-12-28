@@ -1,0 +1,2760 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-950 text-slate-100">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhoneMaster Pro - Mobile POS & Repair Management</title>
+
+  <!-- Tailwind CSS via CDN with customized config -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            slate: {
+              750: '#293548',
+              850: '#151f32',
+              950: '#0b1120',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- FontAwesome Icons via CDN -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <!-- Chart.js via CDN with Cloudflare fallback -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    if (typeof Chart === 'undefined') {
+      document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"><\/script>');
+    }
+  </script>
+
+  <!-- Canvas-confetti for celebratory sales checkout -->
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.2/dist/confetti.browser.min.js"></script>
+
+  <!-- Firebase SDK v10 (Compat) - the only data store -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <!-- Custom App & Print Styles -->
+  <link rel="stylesheet" href="css/styles.css" />
+  <style>
+    /* Ensure all text & number inputs remain clearly visible in dark theme across all browsers */
+    input:not([type="checkbox"]):not([type="radio"]),
+    textarea,
+    select {
+      color: #ffffff !important;
+      background-color: #1e293b !important;
+      caret-color: #38bdf8 !important;
+      -webkit-text-fill-color: #ffffff !important;
+      opacity: 1 !important;
+    }
+
+    input::placeholder,
+    textarea::placeholder {
+      color: #94a3b8 !important;
+      -webkit-text-fill-color: #94a3b8 !important;
+      opacity: 1 !important;
+    }
+
+    /* Remove native number spinner arrows that overlap or hide typed digits */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+
+    input[type="number"] {
+      -moz-appearance: textfield;
+      appearance: textfield;
+    }
+  </style>
+</head>
+
+<body class="h-[100dvh] flex flex-col font-sans antialiased overflow-hidden select-none">
+
+  <!-- Firebase shop account sign-in / loading screen (shown before the staff login) -->
+  <div id="firebase-gate" class="fixed inset-0 z-[110] bg-slate-950 flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 space-y-5">
+      <div class="text-center space-y-2">
+        <h1 class="text-lg font-extrabold text-white tracking-tight">Dark Apple Negombo</h1>
+      </div>
+      <div id="firebase-gate-loading" class="text-center space-y-3">
+        <p id="firebase-gate-loading-text" class="text-xs text-slate-300">Connecting to Firebase...</p>
+        <button type="button" id="firebase-gate-retry" onclick="window.location.reload()"
+          class="hidden px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">Try Again</button>
+      </div>
+      <p id="firebase-gate-msg" class="hidden text-xs text-center"></p>
+      <form id="firebase-gate-form" onsubmit="FirebaseSyncModule.signIn(event)" class="hidden space-y-3.5">
+        <p class="text-xs text-slate-400 text-center">Sign in to the shop account. This is needed once per device.</p>
+        <input type="email" id="firebase-gate-email" required autocomplete="email" placeholder="Shop email" aria-label="Shop email"
+          class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        <input type="password" id="firebase-gate-password" required autocomplete="current-password" placeholder="Password" aria-label="Password"
+          class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        <button type="submit"
+          class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold rounded-xl">Sign In</button>
+        <div class="flex justify-between text-[11px] text-slate-400">
+          <button type="button" onclick="FirebaseSyncModule.resetPassword()" class="hover:text-white">Forgot password?</button>
+          <button type="button" onclick="FirebaseSyncModule.createAccount()" class="hover:text-white">First-time setup</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       USER LOGIN OVERLAY (Admin & Staff Access Control)
+       ====================================================================== -->
+  <div id="auth-login-overlay" class="fixed inset-0 z-[100] bg-slate-950/95 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl p-6 space-y-5">
+      <div class="text-center space-y-2">
+        <div class="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-tr from-indigo-600 to-sky-400 flex items-center justify-center text-white shadow-lg">
+          <i class="fa-solid fa-mobile-screen-button text-2xl"></i>
+        </div>
+        <h1 class="text-lg font-extrabold text-white tracking-tight">Dark Apple Negombo</h1>
+        <p class="text-xs text-slate-400">Sign in with your Admin or Staff account</p>
+      </div>
+
+      <div id="login-error-msg"
+        class="hidden text-xs font-medium text-rose-300 bg-rose-950/70 border border-rose-800 rounded-xl px-3 py-2 text-center">
+      </div>
+
+      <form onsubmit="AuthModule.login(event)" class="space-y-3.5">
+        <div class="space-y-1">
+          <label for="login-username-input" class="block text-xs font-semibold text-slate-300">Username</label>
+          <div class="relative">
+            <i class="fa-solid fa-user absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="text" id="login-username-input" required autocomplete="username" placeholder="Enter username"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <label for="login-password-input" class="block text-xs font-semibold text-slate-300">Password</label>
+          <div class="relative">
+            <i class="fa-solid fa-lock absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+            <input type="password" id="login-password-input" required autocomplete="current-password" placeholder="Enter password"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-10 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button type="button" onclick="AuthModule.toggleLoginPasswordVisibility()"
+              class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-xs"
+              title="Show / Hide Password">
+              <i id="login-password-eye" class="fa-solid fa-eye"></i>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit"
+          class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-bold rounded-xl shadow-lg transition-colors flex items-center justify-center gap-2">
+          <i class="fa-solid fa-right-to-bracket"></i> Sign In
+        </button>
+      </form>
+
+      <div class="text-center text-[10px] text-slate-500 pt-2 border-t border-slate-800">
+        Authorized staff access only. Contact Admin for account access.
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       TOP NAVBAR / HEADER
+       ====================================================================== -->
+  <header class="bg-slate-900 border-b border-slate-800 px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2 z-30 shrink-0">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div
+        class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-tr from-indigo-600 to-sky-400 flex items-center justify-center text-white shadow-md shrink-0">
+        <i class="fa-solid fa-mobile-screen-button text-base sm:text-lg"></i>
+      </div>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          <h1 class="text-sm sm:text-base font-bold tracking-tight text-white flex items-center gap-1.5 truncate">
+            Dark Apple Negombo <span
+              class="text-[10px] sm:text-xs bg-indigo-600/30 text-indigo-400 border border-indigo-500/40 px-1.5 py-0.2 rounded font-mono">PRO
+              POS</span>
+          </h1>
+          <button type="button" id="cloud-sync-badge" onclick="App.switchTab('settings')" title="Open Cloud Sync Settings"
+            class="inline-flex items-center gap-1 text-[10px] sm:text-[11px] text-emerald-400 bg-emerald-950/70 border border-emerald-800/60 px-2 py-0.5 rounded-full font-medium max-w-[140px] sm:max-w-none truncate cursor-pointer transition-all hover:brightness-110">
+            <span id="cloud-sync-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+            <span id="cloud-sync-text" class="truncate">Connecting...</span>
+          </button>
+        </div>
+        <p class="hidden sm:block text-[11px] text-slate-400">Apple Repair & Service Center Negombo</p>
+      </div>
+    </div>
+
+    <!-- Quick Stats Ticker in Header -->
+    <div class="hidden lg:flex items-center gap-6 text-xs">
+      <div id="header-today-sales-box" class="flex items-center gap-2 bg-slate-850 border border-slate-800 px-3 py-1.5 rounded-lg">
+        <span class="text-slate-400">Today's Sales:</span>
+        <span id="stat-today-sales" class="font-bold text-emerald-400 font-mono">LKR 0.00</span>
+      </div>
+      <div class="flex items-center gap-2 bg-slate-850 border border-slate-800 px-3 py-1.5 rounded-lg">
+        <span class="text-slate-400">Active Repairs:</span>
+        <span id="stat-ongoing-repairs" class="font-bold text-sky-400 font-mono">0</span>
+      </div>
+      <div class="flex items-center gap-2 bg-slate-850 border border-slate-800 px-3 py-1.5 rounded-lg">
+        <span class="text-slate-400">Low Stock Alert:</span>
+        <span id="stat-low-stock" class="font-bold text-slate-300 font-mono">0</span>
+      </div>
+    </div>
+
+    <!-- Date, Live Clock, User Badge & Shortcuts -->
+    <div class="flex items-center gap-2 sm:gap-3">
+      <div id="header-user-badge"
+        class="hidden items-center gap-2 bg-slate-800/90 border border-slate-700 px-2.5 py-1 rounded-lg">
+        <i class="fa-solid fa-circle-user text-indigo-400 text-sm"></i>
+        <div class="hidden sm:flex items-center gap-1.5">
+          <span id="header-user-name" class="text-xs font-semibold text-white">Admin</span>
+          <span id="header-user-role" class="text-[9px] px-1.5 py-0.5 rounded font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40">ADMIN</span>
+        </div>
+        <button type="button" onclick="AuthModule.openMyPasswordModal()"
+          class="ml-1 px-2 py-0.5 bg-slate-700/80 hover:bg-slate-600 text-indigo-300 border border-slate-600 rounded text-[10px] font-bold transition-colors"
+          title="Change My Password">
+          <i class="fa-solid fa-key sm:mr-1"></i><span class="hidden sm:inline">Password</span>
+        </button>
+        <button type="button" onclick="AuthModule.logout()"
+          class="px-2 py-0.5 bg-rose-950/80 hover:bg-rose-900 text-rose-300 border border-rose-800 rounded text-[10px] font-bold transition-colors"
+          title="Sign Out">
+          <i class="fa-solid fa-right-from-bracket sm:mr-1"></i><span class="hidden sm:inline">Logout</span>
+        </button>
+      </div>
+      <div class="text-right hidden sm:block">
+        <div id="live-clock" class="text-xs font-mono font-bold text-white tracking-wider">00:00:00</div>
+        <div id="live-date" class="text-[10px] text-slate-400">---</div>
+      </div>
+      <button type="button" onclick="App.openModal('modal-hotkeys')"
+        class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-750 text-slate-300 hover:text-white rounded-lg text-xs font-medium border border-slate-700 flex items-center gap-1.5 transition-colors"
+        title="Keyboard Shortcuts (F1)">
+        <i class="fa-solid fa-keyboard"></i>
+        <span class="hidden sm:inline">Shortcuts (F1)</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ======================================================================
+       MAIN APP CONTAINER (Sidebar + Dynamic Tab Content)
+       ====================================================================== -->
+  <div class="flex flex-1 overflow-hidden">
+
+    <!-- Desktop Sidebar Navigation (Hidden on Mobile, replaced by Bottom Nav) -->
+    <aside
+      class="hidden md:flex md:w-56 bg-slate-900 border-r border-slate-800 flex-col justify-between p-3 shrink-0 select-none">
+      <nav class="space-y-1.5">
+        <button data-tab-target="pos"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-all text-left group">
+          <div class="w-7 text-center text-sm group-hover:scale-110 transition-transform">
+            <i class="fa-solid fa-cash-register"></i>
+          </div>
+          <span class="hidden md:inline flex-1">Invoice</span>
+          <span class="hidden md:inline text-[10px] text-slate-500 font-mono">F2</span>
+        </button>
+
+        <button data-tab-target="inventory"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-all text-left group">
+          <div class="w-7 text-center text-sm group-hover:scale-110 transition-transform">
+            <i class="fa-solid fa-boxes-stacked"></i>
+          </div>
+          <span class="hidden md:inline flex-1">Inventory & Stock</span>
+          <span class="hidden md:inline text-[10px] text-slate-500 font-mono">F3</span>
+        </button>
+
+        <button data-tab-target="repairs"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-all text-left group">
+          <div class="w-7 text-center text-sm group-hover:scale-110 transition-transform">
+            <i class="fa-solid fa-screwdriver-wrench"></i>
+          </div>
+          <span class="hidden md:inline flex-1">Repair Center</span>
+          <span class="hidden md:inline text-[10px] text-slate-500 font-mono">F4</span>
+        </button>
+
+        <button data-tab-target="purchases"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-all text-left group">
+          <div class="w-7 text-center text-sm group-hover:scale-110 transition-transform">
+            <i class="fa-solid fa-truck-ramp-box"></i>
+          </div>
+          <span class="hidden md:inline flex-1">GRN (Add Stock)</span>
+        </button>
+
+        <button data-tab-target="customers"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-all text-left group">
+          <div class="w-7 text-center text-sm group-hover:scale-110 transition-transform">
+            <i class="fa-solid fa-users"></i>
+          </div>
+          <span class="hidden md:inline flex-1">Customers & Credit</span>
+        </button>
+
+        <button data-tab-target="reports"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-all text-left group">
+          <div class="w-7 text-center text-sm group-hover:scale-110 transition-transform">
+            <i class="fa-solid fa-chart-line"></i>
+          </div>
+          <span class="hidden md:inline flex-1">Reports & Invoices</span>
+        </button>
+
+        <button data-tab-target="settings"
+          class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-semibold text-slate-400 hover:bg-slate-800 hover:text-white transition-all text-left group">
+          <div class="w-7 text-center text-sm group-hover:scale-110 transition-transform">
+            <i class="fa-solid fa-sliders"></i>
+          </div>
+          <span class="hidden md:inline flex-1">Store Settings</span>
+        </button>
+      </nav>
+
+      <!-- Bottom System Status -->
+      <div class="hidden md:block p-3 rounded-xl bg-slate-850 border border-slate-800 text-[11px] text-slate-400">
+        <div class="flex items-center justify-between mb-1">
+          <span class="font-bold text-slate-300">Local Engine</span>
+          <span class="text-emerald-400 font-mono">v1.0</span>
+        </div>
+        <p class="text-[10px] text-slate-500">Pure Client-side. No Node server required.</p>
+      </div>
+    </aside>
+
+    <!-- Content Workspace -->
+    <main class="flex-1 overflow-y-auto bg-slate-950 p-2.5 sm:p-5 pb-20 md:pb-5 relative">
+
+      <!-- ====================================================================
+           TAB 1: INVOICE & BILLING TERMINAL (BILL CART ONLY)
+           ==================================================================== -->
+      <section id="tab-pos" class="tab-content h-full flex flex-col">
+
+        <div
+          class="w-full max-w-4xl mx-auto flex-1 flex flex-col h-full bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 overflow-hidden justify-between shadow-xl">
+
+          <!-- Top Bar: Title, Customer Selection & Item Search/Scanner -->
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <h2 class="text-sm font-bold uppercase tracking-wider text-white flex items-center gap-2">
+                <i class="fa-solid fa-file-invoice-dollar text-indigo-400 text-base"></i> Invoice Bill Cart
+                <span id="pos-cart-item-count"
+                  class="bg-indigo-600 text-white text-xs px-2.5 py-0.5 rounded-full font-bold ml-1">0</span>
+              </h2>
+              <div class="flex items-center gap-2">
+                <button type="button" id="pos-prev-invoices-btn" onclick="PosModule.openPreviousBillsModal()"
+                  class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-indigo-300 border border-slate-700 transition-colors font-medium flex items-center gap-1.5"
+                  title="View previous bills on this page">
+                  <i class="fa-solid fa-clock-rotate-left text-[11px]"></i> Previous Bills
+                </button>
+                <button type="button" onclick="PosModule.clearCart()"
+                  class="text-xs text-slate-400 hover:text-rose-400 transition-colors font-medium flex items-center gap-1"
+                  title="Clear all cart items">
+                  <i class="fa-solid fa-trash-can text-[11px]"></i> Clear Cart
+                </button>
+              </div>
+            </div>
+
+            <!-- Customer Picker & Quick Product Search Row -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <!-- Customer Picker Box -->
+              <div class="space-y-1.5">
+                <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Customer</label>
+                <select id="pos-customer-select"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <!-- Rendered dynamically -->
+                </select>
+                <div id="pos-customer-info">
+                  <!-- Rendered dynamically -->
+                </div>
+              </div>
+
+              <!-- Quick Item Code / Name / Barcode / IMEI Search to Add to Bill Cart -->
+              <div class="space-y-1.5 relative">
+                <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Add Item to
+                  Invoice (Item Code / Name / IMEI)</label>
+                <div class="relative">
+                  <i class="fa-solid fa-barcode absolute left-3.5 top-1/2 -translate-y-1/2 text-indigo-400 text-sm"></i>
+                  <input type="text" id="pos-search-input" autocomplete="off"
+                    placeholder="Type Item Code, Product Name, or scan IMEI [Enter]..."
+                    class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-10 pr-4 py-2.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent font-medium" />
+                </div>
+                <!-- Dropdown Suggestions when typing -->
+                <div id="pos-search-dropdown"
+                  class="hidden absolute left-0 right-0 top-full mt-1 bg-slate-850 border border-slate-700 rounded-xl shadow-2xl z-40 max-h-60 overflow-y-auto divide-y divide-slate-800">
+                  <!-- Rendered via JS -->
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Cart Items Scrollable List -->
+          <div id="pos-cart-items" class="flex-1 overflow-y-auto space-y-2 my-3 pr-1 min-h-[180px]">
+            <!-- Rendered via JS -->
+          </div>
+
+          <!-- Financial Breakdown & Checkout -->
+          <div class="pt-3 border-t border-slate-800 space-y-3">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+              <!-- Discount & Tax Input -->
+              <div class="space-y-2">
+                <div class="flex items-center bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs">
+                  <span class="text-slate-400 mr-2 text-xs font-medium whitespace-nowrap">Extra Bill Discount (LKR):</span>
+                  <input type="number" id="pos-discount-input" min="0" placeholder="0.00"
+                    class="w-full bg-transparent text-white font-mono text-xs focus:outline-none" />
+                </div>
+              </div>
+
+              <!-- Totals Table -->
+              <div class="space-y-1 text-xs">
+                <div class="flex justify-between text-slate-400">
+                  <span>Total (Before Discount):</span>
+                  <span id="pos-subtotal" class="font-mono text-slate-200">LKR 0.00</span>
+                </div>
+                <div class="flex justify-between text-amber-400">
+                  <span>Item Discounts:</span>
+                  <span id="pos-item-discount" class="font-mono">-LKR 0.00</span>
+                </div>
+                <div class="flex justify-between text-emerald-400 font-semibold">
+                  <span>Total Discount:</span>
+                  <span id="pos-discount" class="font-mono">-LKR 0.00</span>
+                </div>
+                <div class="flex justify-between text-slate-400">
+                  <span>Tax:</span>
+                  <span id="pos-tax" class="font-mono text-slate-200">LKR 0.00</span>
+                </div>
+                <div class="flex justify-between items-baseline pt-2 border-t border-slate-800">
+                  <span class="font-bold text-sm text-white">Net Total:</span>
+                  <span id="pos-grand-total"
+                    class="font-extrabold text-2xl text-emerald-400 font-mono tracking-tight">LKR 0.00</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Checkout Action Button -->
+            <button type="button" onclick="PosModule.proceedToCheckout()"
+              class="w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-sm rounded-xl shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2 transition-all active:scale-[0.99]">
+              <i class="fa-solid fa-credit-card"></i> Pay & Checkout (F9)
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 2: INVENTORY & STOCK CHECK MODULE
+           ==================================================================== -->
+      <section id="tab-inventory"
+        class="tab-content hidden h-full flex flex-col bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5">
+
+        <!-- Low Stock Warning Banner -->
+        <div id="inv-low-stock-banner" class="mb-4 hidden">
+          <!-- Dynamically populated -->
+        </div>
+
+        <!-- Inventory Header & Filter Bar -->
+        <div class="flex flex-col md:flex-row items-center justify-between gap-3 mb-4">
+          <div class="flex flex-wrap items-center gap-3 w-full md:w-auto">
+            <!-- Search -->
+            <div class="relative flex-1 md:w-72">
+              <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input type="text" id="inv-search-input" placeholder="Search Item Code, Name, Category, or IMEI..."
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+
+            <!-- Category Filter -->
+            <select id="inv-category-filter"
+              class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="All">All Categories</option>
+              <option value="Phone">Phones</option>
+              <option value="Accessory">Accessories</option>
+              <option value="Spare Part">Spare Parts</option>
+            </select>
+
+            <!-- Stock Status Filter -->
+            <select id="inv-stock-filter"
+              class="bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="all">All Stock Status</option>
+              <option value="low">Low Stock (≤ 3)</option>
+              <option value="out">Out of Stock (0)</option>
+            </select>
+          </div>
+
+          <!-- Add Item Action -->
+          <button type="button" onclick="InventoryModule.openAddModal()"
+            class="w-full md:w-auto px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-md">
+            <i class="fa-solid fa-plus"></i> Add New Item
+          </button>
+        </div>
+
+        <!-- Inventory Stock Table -->
+        <div class="flex-1 overflow-auto border border-slate-800 rounded-xl">
+          <table class="w-full min-w-[700px] text-left text-xs">
+            <thead
+              class="sticky top-0 bg-slate-850 border-b border-slate-800 text-slate-400 uppercase font-semibold text-[11px] tracking-wider">
+              <tr>
+                <th class="py-3 px-4">Item Code</th>
+                <th class="py-3 px-4">Item Description</th>
+                <th class="py-3 px-4">Category</th>
+                <th class="py-3 px-4">Cost Price</th>
+                <th class="py-3 px-4">Selling Price</th>
+                <th class="py-3 px-4">Stock Quantity</th>
+                <th class="py-3 px-4">Serial / IMEI Pool</th>
+                <th class="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="inv-products-table-body" class="divide-y divide-slate-800">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 3: REPAIRS SERVICE CENTER MODULE
+           ==================================================================== -->
+      <section id="tab-repairs"
+        class="tab-content hidden h-full flex flex-col bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5">
+
+        <!-- Header & Action -->
+        <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
+          <div class="flex items-center gap-2">
+            <h2 class="text-base font-bold text-white flex items-center gap-2">
+              <i class="fa-solid fa-screwdriver-wrench text-indigo-400"></i> Repair Service Center
+            </h2>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+            <div class="relative flex-1 md:w-64">
+              <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input type="text" id="repairs-search-input" placeholder="Search Job ID, Model, IMEI, Customer..."
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <button type="button" onclick="RepairsModule.openNewJobModal()"
+              class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap shadow-md transition-all">
+              <i class="fa-solid fa-plus"></i> New Job Ticket
+            </button>
+          </div>
+        </div>
+
+        <!-- 3 Subtabs: Ongoing, Returns, Completed -->
+        <div class="flex border-b border-slate-800 mb-4 overflow-x-auto whitespace-nowrap">
+          <button id="repair-tab-btn-ongoing" onclick="RepairsModule.setSubTab('Ongoing')"
+            class="px-3 sm:px-4 py-2 border-b-2 border-indigo-500 font-bold text-xs sm:text-sm text-indigo-400 flex items-center gap-2 transition-all shrink-0">
+            <i class="fa-solid fa-clock-rotate-left"></i> Ongoing Repairs
+            <span id="counter-repairs-ongoing"
+              class="text-xs bg-indigo-950 text-indigo-300 px-2 py-0.5 rounded-full border border-indigo-800">0</span>
+          </button>
+          <button id="repair-tab-btn-returns" onclick="RepairsModule.setSubTab('Returns')"
+            class="px-3 sm:px-4 py-2 border-b-2 border-transparent font-medium text-xs sm:text-sm text-slate-400 hover:text-slate-200 flex items-center gap-2 transition-all shrink-0">
+            <i class="fa-solid fa-rotate-left"></i> Returns
+            <span id="counter-repairs-returns"
+              class="text-xs bg-rose-950 text-rose-300 px-2 py-0.5 rounded-full border border-rose-800">0</span>
+          </button>
+          <button id="repair-tab-btn-completed" onclick="RepairsModule.setSubTab('Completed')"
+            class="px-3 sm:px-4 py-2 border-b-2 border-transparent font-medium text-xs sm:text-sm text-slate-400 hover:text-slate-200 flex items-center gap-2 transition-all shrink-0">
+            <i class="fa-solid fa-circle-check"></i> Completed (Done)
+            <span id="counter-repairs-completed"
+              class="text-xs bg-emerald-950 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-800">0</span>
+          </button>
+        </div>
+
+        <!-- Repairs Table -->
+        <div class="flex-1 overflow-auto border border-slate-800 rounded-xl">
+          <table class="w-full min-w-[760px] text-left text-xs">
+            <thead
+              class="sticky top-0 bg-slate-850 border-b border-slate-800 text-slate-400 uppercase font-semibold text-[11px] tracking-wider">
+              <tr>
+                <th class="py-3 px-4">Job ID & Date</th>
+                <th class="py-3 px-4">Customer</th>
+                <th class="py-3 px-4">Device & IMEI</th>
+                <th class="py-3 px-4">Reported Defects</th>
+                <th class="py-3 px-4">Status</th>
+                <th class="py-3 px-4">Est. / Final Cost</th>
+                <th class="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="repairs-table-body" class="divide-y divide-slate-800">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 4: GRN (GOODS RECEIVED NOTE) / ADD STOCK MODULE
+           ==================================================================== -->
+      <section id="tab-purchases"
+        class="tab-content hidden h-full flex flex-col bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5">
+
+        <!-- Header -->
+        <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="text-base font-bold text-white flex items-center gap-2">
+              <i class="fa-solid fa-truck-ramp-box text-indigo-400"></i> GRN — Goods Received Note (Add Stock)
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">Select items by code or description, enter supplier, date &amp; invoice number, and add quantities/IMEIs to stock.</p>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+            <div class="relative flex-1 md:w-64">
+              <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input type="text" id="purchases-search-input" placeholder="Search GRN #, supplier, invoice #, or item..."
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <button type="button" onclick="PurchasesModule.openNewPurchaseModal()"
+              class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap shadow-md transition-all">
+              <i class="fa-solid fa-plus"></i> New GRN
+            </button>
+          </div>
+        </div>
+
+        <!-- GRN Table -->
+        <div class="flex-1 overflow-auto border border-slate-800 rounded-xl">
+          <table class="w-full min-w-[650px] text-left text-xs">
+            <thead
+              class="sticky top-0 bg-slate-850 border-b border-slate-800 text-slate-400 uppercase font-semibold text-[11px] tracking-wider">
+              <tr>
+                <th class="py-3 px-4">GRN Number</th>
+                <th class="py-3 px-4">GRN Date</th>
+                <th class="py-3 px-4">Supplier &amp; Invoice #</th>
+                <th class="py-3 px-4">Items Received</th>
+                <th class="py-3 px-4">Total Cost</th>
+                <th class="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="purchases-table-body" class="divide-y divide-slate-800">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 5: CUSTOMERS & CREDIT LEDGER MODULE
+           ==================================================================== -->
+      <section id="tab-customers"
+        class="tab-content hidden h-full flex flex-col bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5">
+
+        <!-- Top Subtabs & Action -->
+        <div class="flex flex-col md:flex-row items-start md:items-center justify-between gap-3 mb-4">
+          <div class="flex border-b border-slate-800 w-full md:w-auto overflow-x-auto whitespace-nowrap">
+            <button id="subtab-btn-customers" onclick="CustomersModule.setSubTab('customers')"
+              class="px-3 sm:px-4 py-2 border-b-2 border-indigo-500 font-bold text-xs sm:text-sm text-indigo-400 flex items-center gap-2 shrink-0">
+              <i class="fa-solid fa-address-book"></i> Customers Directory
+            </button>
+            <button id="subtab-btn-credit" onclick="CustomersModule.setSubTab('credit')"
+              class="px-3 sm:px-4 py-2 border-b-2 border-transparent font-medium text-xs sm:text-sm text-slate-400 hover:text-slate-200 flex items-center gap-2 shrink-0">
+              <i class="fa-solid fa-book-bookmark"></i> Credit Ledger (Creditors)
+            </button>
+          </div>
+
+          <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+            <div class="relative flex-1 md:w-64">
+              <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input type="text" id="customers-search-input" placeholder="Search name, phone, or customer ID..."
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <button type="button" onclick="CustomersModule.openAddModal()"
+              class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 whitespace-nowrap shadow-md transition-all">
+              <i class="fa-solid fa-user-plus"></i> Add Customer
+            </button>
+          </div>
+        </div>
+
+        <!-- View 1: Customers Directory -->
+        <div id="view-customers-list" class="flex-1 overflow-auto border border-slate-800 rounded-xl">
+          <table class="w-full min-w-[680px] text-left text-xs">
+            <thead
+              class="sticky top-0 bg-slate-850 border-b border-slate-800 text-slate-400 uppercase font-semibold text-[11px] tracking-wider">
+              <tr>
+                <th class="py-3 px-4">Customer ID</th>
+                <th class="py-3 px-4">Customer Name & Email</th>
+                <th class="py-3 px-4">Phone Number</th>
+                <th class="py-3 px-4">Address</th>
+                <th class="py-3 px-4">Credit Balance</th>
+                <th class="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="customers-table-body" class="divide-y divide-slate-800">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- View 2: Credit Ledger (Hidden by default) -->
+        <div id="view-credit-ledger" class="hidden flex-1 flex-col overflow-hidden">
+          <!-- Credit summary stats -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-4">
+            <div class="p-3.5 bg-rose-950/30 border border-rose-900/60 rounded-xl flex items-center justify-between">
+              <div>
+                <span class="text-xs text-rose-300 font-medium">Total Outstanding Customer Credit</span>
+                <div id="credit-total-outstanding" class="text-2xl font-extrabold text-rose-400 font-mono mt-0.5">LKR
+                  0.00</div>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-rose-900/50 flex items-center justify-center text-rose-400 text-lg">
+                <i class="fa-solid fa-hand-holding-dollar"></i>
+              </div>
+            </div>
+            <div class="p-3.5 bg-slate-850 border border-slate-800 rounded-xl flex items-center justify-between">
+              <div>
+                <span class="text-xs text-slate-400 font-medium">Open Accounts</span>
+                <div id="credit-pending-count" class="text-2xl font-extrabold text-white font-mono mt-0.5">0 Open
+                  Accounts</div>
+              </div>
+              <div class="w-10 h-10 rounded-xl bg-slate-800 flex items-center justify-center text-indigo-400 text-lg">
+                <i class="fa-solid fa-file-invoice-dollar"></i>
+              </div>
+            </div>
+          </div>
+
+          <!-- Credit Table -->
+          <div class="flex-1 overflow-auto border border-slate-800 rounded-xl">
+            <table class="w-full min-w-[680px] text-left text-xs">
+              <thead
+                class="sticky top-0 bg-slate-850 border-b border-slate-800 text-slate-400 uppercase font-semibold text-[11px] tracking-wider">
+                <tr>
+                  <th class="py-3 px-4">Invoice #</th>
+                  <th class="py-3 px-4">Customer</th>
+                  <th class="py-3 px-4">Total Amount</th>
+                  <th class="py-3 px-4">Paid So Far</th>
+                  <th class="py-3 px-4">Balance Due</th>
+                  <th class="py-3 px-4">Due Date & Status</th>
+                  <th class="py-3 px-4 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody id="credit-table-body" class="divide-y divide-slate-800">
+                <!-- Rendered via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 6: REPORTS, ANALYTICS & INVOICE HISTORY
+           ==================================================================== -->
+      <section id="tab-reports"
+        class="tab-content hidden h-full flex flex-col bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 overflow-y-auto">
+
+        <!-- Header & Date Filter Bar -->
+        <div class="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 mb-5">
+          <div>
+            <h2 class="text-base font-bold text-white flex items-center gap-2">
+              <i class="fa-solid fa-chart-pie text-indigo-400"></i> Financial Analytics & Past Invoices
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">Real-time revenue, gross profit calculation, repair service
+              analytics, and invoice records.</p>
+          </div>
+
+          <!-- Date Filters -->
+          <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+            <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700 text-xs overflow-x-auto max-w-full">
+              <button data-report-preset="today"
+                class="px-2.5 sm:px-3 py-1 rounded-lg text-slate-300 hover:text-white transition-colors whitespace-nowrap">Today</button>
+              <button data-report-preset="yesterday"
+                class="px-2.5 sm:px-3 py-1 rounded-lg text-slate-300 hover:text-white transition-colors whitespace-nowrap">Yesterday</button>
+              <button data-report-preset="week"
+                class="px-2.5 sm:px-3 py-1 rounded-lg text-slate-300 hover:text-white transition-colors whitespace-nowrap">This Week</button>
+              <button data-report-preset="month"
+                class="px-2.5 sm:px-3 py-1 rounded-lg bg-indigo-600 text-white font-bold transition-colors whitespace-nowrap">This Month</button>
+              <button data-report-preset="all"
+                class="px-2.5 sm:px-3 py-1 rounded-lg text-slate-300 hover:text-white transition-colors whitespace-nowrap">All Time</button>
+            </div>
+
+            <!-- Custom date range pickers -->
+            <div class="flex flex-wrap items-center gap-1.5 text-xs bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-700">
+              <span class="text-slate-500">From:</span>
+              <input type="date" id="report-start-date" class="bg-transparent text-white text-xs focus:outline-none" />
+              <span class="text-slate-500">To:</span>
+              <input type="date" id="report-end-date" class="bg-transparent text-white text-xs focus:outline-none" />
+            </div>
+
+            <button type="button" onclick="ReportsModule.exportToCSV()"
+              class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow transition-colors">
+              <i class="fa-solid fa-file-csv"></i> Export CSV
+            </button>
+          </div>
+        </div>
+
+        <!-- Separate Sales & Repairs Summary Cards -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+          <!-- SALES SUMMARY (Product Sales Only) -->
+          <div class="p-4 bg-slate-850 rounded-xl border border-indigo-900/60 space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+              <h3 class="text-xs font-bold text-indigo-300 uppercase tracking-wider flex items-center gap-2">
+                <i class="fa-solid fa-cash-register text-indigo-400"></i> Sales Summary Report (Products Only)
+              </h3>
+              <button type="button" onclick="ReportsModule.exportSalesCSV()"
+                class="px-2.5 py-1 bg-indigo-600/90 hover:bg-indigo-500 text-white text-[11px] font-bold rounded-lg flex items-center gap-1">
+                <i class="fa-solid fa-file-csv"></i> Sales CSV
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="p-3 bg-slate-900/70 rounded-lg border border-slate-800">
+                <div class="text-[11px] text-slate-400">Sales Revenue</div>
+                <div id="kpi-total-revenue" class="text-lg sm:text-xl font-extrabold text-white font-mono mt-0.5">LKR 0.00</div>
+                <div id="kpi-invoices-count" class="text-[10px] text-slate-500 mt-0.5">0 Invoices</div>
+              </div>
+              <div class="p-3 bg-slate-900/70 rounded-lg border border-slate-800">
+                <div class="text-[11px] text-slate-400">Sales Gross Profit</div>
+                <div id="kpi-gross-profit" class="text-lg sm:text-xl font-extrabold text-emerald-400 font-mono mt-0.5">LKR 0.00</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">Sales − Item Cost</div>
+              </div>
+              <div class="p-3 bg-slate-900/70 rounded-lg border border-slate-800">
+                <div class="text-[11px] text-slate-400">Sales Total Discounts</div>
+                <div id="kpi-sales-discount" class="text-base font-bold text-amber-400 font-mono mt-0.5">LKR 0.00</div>
+              </div>
+              <div class="p-3 bg-slate-900/70 rounded-lg border border-slate-800">
+                <div class="text-[11px] text-slate-400">Outstanding Credit Debt</div>
+                <div id="kpi-outstanding-credit" class="text-base font-bold text-rose-400 font-mono mt-0.5">LKR 0.00</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- REPAIRS SUMMARY (Repair Center Only) -->
+          <div class="p-4 bg-slate-850 rounded-xl border border-sky-900/60 space-y-3">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-2">
+              <h3 class="text-xs font-bold text-sky-300 uppercase tracking-wider flex items-center gap-2">
+                <i class="fa-solid fa-screwdriver-wrench text-sky-400"></i> Repairs Summary Report (Service Only)
+              </h3>
+              <button type="button" onclick="ReportsModule.exportRepairsCSV()"
+                class="px-2.5 py-1 bg-sky-600/90 hover:bg-sky-500 text-white text-[11px] font-bold rounded-lg flex items-center gap-1">
+                <i class="fa-solid fa-file-csv"></i> Repairs CSV
+              </button>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="p-3 bg-slate-900/70 rounded-lg border border-slate-800">
+                <div class="text-[11px] text-slate-400">Repairs Revenue</div>
+                <div id="kpi-repairs-revenue" class="text-lg sm:text-xl font-extrabold text-white font-mono mt-0.5">LKR 0.00</div>
+                <div id="kpi-repairs-bills-count" class="text-[10px] text-slate-500 mt-0.5">0 Repair Bills</div>
+              </div>
+              <div class="p-3 bg-slate-900/70 rounded-lg border border-slate-800">
+                <div class="text-[11px] text-slate-400">Repairs Gross Profit</div>
+                <div id="kpi-repairs-profit" class="text-lg sm:text-xl font-extrabold text-emerald-400 font-mono mt-0.5">LKR 0.00</div>
+                <div class="text-[10px] text-slate-500 mt-0.5">Billed − Parts Cost</div>
+              </div>
+              <div class="p-3 bg-slate-900/70 rounded-lg border border-slate-800">
+                <div class="text-[11px] text-slate-400">Completed Repairs</div>
+                <div id="kpi-total-repairs" class="text-base font-bold text-sky-400 font-mono mt-0.5">0</div>
+              </div>
+              <div class="p-3 bg-slate-900/70 rounded-lg border border-slate-800">
+                <div class="text-[11px] text-slate-400">Collected / Pending</div>
+                <div id="kpi-repairs-collected" class="text-base font-bold text-white font-mono mt-0.5">0 / 0</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Chart.js Visual Charts Section -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 mb-6">
+          <div class="lg:col-span-2 p-4 bg-slate-850 rounded-xl border border-slate-800 flex flex-col h-72">
+            <h4 id="reports-trend-title" class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Sales Revenue & Profit Trend (Products Only)</h4>
+            <div class="flex-1 relative">
+              <canvas id="chart-sales-trend"></canvas>
+            </div>
+          </div>
+
+          <div class="p-4 bg-slate-850 rounded-xl border border-slate-800 flex flex-col h-72">
+            <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">Revenue by Category</h4>
+            <div class="flex-1 relative">
+              <canvas id="chart-category-share"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <!-- Report View Tabs (Separate Tables) -->
+        <div class="flex items-center gap-2 border-b border-slate-800 mb-4 overflow-x-auto">
+          <button type="button" id="report-tab-sales" onclick="ReportsModule.setReportTab('sales')"
+            class="px-4 py-2 border-b-2 border-indigo-500 font-bold text-xs sm:text-sm text-indigo-400 flex items-center gap-1.5 shrink-0">
+            <i class="fa-solid fa-cash-register"></i> Sales Summary Table
+          </button>
+          <button type="button" id="report-tab-repairs" onclick="ReportsModule.setReportTab('repairs')"
+            class="px-4 py-2 border-b-2 border-transparent font-medium text-xs sm:text-sm text-slate-400 hover:text-slate-200 flex items-center gap-1.5 shrink-0">
+            <i class="fa-solid fa-screwdriver-wrench"></i> Repairs Summary Table
+          </button>
+        </div>
+
+        <!-- Sales Invoices History Table (Products Only) -->
+        <div id="report-section-sales" class="bg-slate-850 rounded-xl border border-slate-800 p-4">
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-3 mb-4">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <i class="fa-solid fa-receipt text-indigo-400"></i> Product Sales Invoices (Excludes Repairs)
+            </h3>
+
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+              <div class="relative flex-1 sm:w-60">
+                <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                <input type="text" id="reports-search-input" placeholder="Search invoice #, customer..."
+                  class="w-full bg-slate-800 border border-slate-700 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-indigo-500" />
+              </div>
+
+              <select id="reports-payment-filter"
+                class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none">
+                <option value="all">All Payments</option>
+                <option value="Cash">Cash</option>
+                <option value="Card">Card</option>
+                <option value="Credit">Credit</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[660px] text-left text-xs">
+              <thead class="bg-slate-800 border-b border-slate-750 text-slate-400 uppercase font-semibold text-[11px]">
+                <tr>
+                  <th class="py-2.5 px-4">Invoice #</th>
+                  <th class="py-2.5 px-4">Date</th>
+                  <th class="py-2.5 px-4">Customer</th>
+                  <th class="py-2.5 px-4">Items Sold</th>
+                  <th class="py-2.5 px-4">Discount</th>
+                  <th class="py-2.5 px-4">Payment</th>
+                  <th class="py-2.5 px-4">Net Total</th>
+                  <th class="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="reports-invoices-table-body" class="divide-y divide-slate-800">
+                <!-- Rendered via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Repairs Summary Table (Repairs Only) -->
+        <div id="report-section-repairs" class="hidden bg-slate-850 rounded-xl border border-slate-800 p-4">
+          <div class="flex flex-col sm:flex-row items-center justify-between gap-3 mb-4">
+            <h3 class="text-sm font-bold text-white flex items-center gap-2">
+              <i class="fa-solid fa-screwdriver-wrench text-sky-400"></i> Repairs Summary Report (Excludes Product Sales)
+            </h3>
+            <select id="reports-repair-status-filter" onchange="ReportsModule.renderRepairsTable()"
+              class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none">
+              <option value="all">All Statuses</option>
+              <option value="Ongoing">Ongoing</option>
+              <option value="Returns">Returns</option>
+              <option value="Completed">Completed</option>
+            </select>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[680px] text-left text-xs">
+              <thead class="bg-slate-800 border-b border-slate-750 text-slate-400 uppercase font-semibold text-[11px]">
+                <tr>
+                  <th class="py-2.5 px-4">Job #</th>
+                  <th class="py-2.5 px-4">Date</th>
+                  <th class="py-2.5 px-4">Customer</th>
+                  <th class="py-2.5 px-4">Device</th>
+                  <th class="py-2.5 px-4">Status</th>
+                  <th class="py-2.5 px-4">Collection</th>
+                  <th class="py-2.5 px-4">Total</th>
+                  <th class="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="reports-repairs-table-body" class="divide-y divide-slate-800">
+                <!-- Rendered via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================================================================
+           TAB 7: STORE SETTINGS & DATA BACKUP / RESTORE
+           ==================================================================== -->
+      <section id="tab-settings"
+        class="tab-content hidden h-full flex flex-col bg-slate-900 border border-slate-800 rounded-2xl p-3 sm:p-5 overflow-y-auto">
+
+        <div class="max-w-4xl mx-auto w-full space-y-6">
+          <div>
+            <h2 class="text-base font-bold text-white flex items-center gap-2">
+              <i class="fa-solid fa-sliders text-indigo-400"></i> Store Profile & System Configuration
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">Customize shop receipts, currency, tax rates, and manage data backups.</p>
+          </div>
+
+          <!-- Store Info Form -->
+          <form onsubmit="SettingsModule.saveShopSettings(event)"
+            class="bg-slate-850 p-5 rounded-2xl border border-slate-800 space-y-4">
+            <h3 class="text-sm font-bold text-white border-b border-slate-800 pb-2">Business Information</h3>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Store / Shop Name *</label>
+                <input type="text" id="setting-shop-name" required
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Tagline / Subheading</label>
+                <input type="text" id="setting-shop-tagline"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Contact Phone</label>
+                <input type="text" id="setting-shop-phone"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Business Email</label>
+                <input type="email" id="setting-shop-email"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+
+              <div class="md:col-span-2">
+                <label class="block text-xs font-medium text-slate-300 mb-1">Store Physical Address</label>
+                <input type="text" id="setting-shop-address"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Currency Symbol</label>
+                <input type="text" id="setting-currency-symbol" placeholder="LKR or Rs. or $"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Tax / VAT Rate (%)</label>
+                <input type="number" step="0.1" id="setting-tax-rate" placeholder="0"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+
+              <div class="md:col-span-2">
+                <label class="block text-xs font-medium text-slate-300 mb-1">Thermal Receipt Footer Notice</label>
+                <textarea id="setting-thermal-footer" rows="2"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+              </div>
+
+              <div class="md:col-span-2">
+                <label class="block text-xs font-medium text-slate-300 mb-1">Standard Repair Warranty Terms (A5
+                  Invoice)</label>
+                <textarea id="setting-warranty-terms" rows="3"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+              </div>
+            </div>
+
+            <div class="pt-3 flex justify-end">
+              <button type="submit"
+                class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-md transition-colors">
+                Save Store Settings
+              </button>
+            </div>
+          </form>
+
+          <!-- Direct SMS & Auto Customer Notification Configuration -->
+          <form onsubmit="SettingsModule.saveSmsSettings(event)"
+            class="bg-slate-850 p-5 rounded-2xl border border-slate-800 space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                  <i class="fa-solid fa-comment-sms text-emerald-400"></i> Direct SMS Customer Notifications
+                </h3>
+                <p class="text-[11px] text-slate-400 mt-0.5">Automatically send custom SMS alerts to customers when a
+                  Job Note is created or updated to Return / Completed.</p>
+              </div>
+              <label
+                class="inline-flex items-center gap-2 cursor-pointer bg-slate-800 px-3 py-1.5 rounded-xl border border-slate-700">
+                <input type="checkbox" id="setting-sms-auto"
+                  class="w-4 h-4 rounded text-emerald-600 focus:ring-emerald-500 bg-slate-900 border-slate-600" />
+                <span class="text-xs font-bold text-emerald-400">Auto-Send SMS</span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label class="block text-xs font-medium text-slate-300 mb-1">Direct SMS Sending Method</label>
+                <select id="setting-sms-mode" onchange="SettingsModule.toggleSmsModeFields()"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+                  <option value="device_sms">Direct SIM / Default SMS App (Phone Link / Mobile)</option>
+                  <option value="android_gateway">Android Phone SMS Gateway App (Background Wi-Fi/Cloud)</option>
+                  <option value="custom_api">Custom SMS Gateway Webhook / HTTP API</option>
+                </select>
+              </div>
+
+              <div id="sms-gateway-url-box" class="hidden">
+                <label class="block text-xs font-medium text-slate-300 mb-1">Phone Gateway / API URL</label>
+                <input type="text" id="setting-sms-gateway-url"
+                  placeholder="e.g. http://192.168.1.50:8082/ or API endpoint"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+
+              <div id="sms-gateway-token-box" class="hidden">
+                <label class="block text-xs font-medium text-slate-300 mb-1">API Key / Auth Token</label>
+                <input type="password" id="setting-sms-gateway-token" placeholder="Your Phone Gateway Token or API Key"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none" />
+              </div>
+            </div>
+
+            <div id="sms-mode-help"
+              class="p-3 bg-slate-900/90 border border-slate-800 rounded-xl text-[11px] text-slate-400">
+              <strong class="text-indigo-400">How Direct SIM / Default SMS App works:</strong> Automatically triggers
+              your linked mobile phone's SMS app (via Windows Phone Link, macOS Continuity, or directly on mobile)
+              pre-filled with the customer's mobile number and message from your own SIM number. Switch to
+              <strong>Android Phone SMS Gateway App</strong> (e.g. Traccar SMS Gateway / TextBee) to send silently in
+              the background over Wi-Fi.
+            </div>
+
+            <!-- Placeholders Legend -->
+            <div class="p-2.5 bg-indigo-950/30 border border-indigo-900/50 rounded-xl text-[11px] text-indigo-300">
+              <span class="font-bold">Available Placeholders:</span>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{customer_name}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{customer_phone}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{job_id}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{device}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{defects}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-rose-400 mx-0.5">{return_reason}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{status}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{cost}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{advance}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{balance}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{shop_name}</code>
+              <code class="px-1.5 py-0.5 bg-slate-900 rounded text-indigo-400 mx-0.5">{shop_phone}</code>
+            </div>
+
+            <!-- 3 Custom SMS Templates -->
+            <div class="space-y-3">
+              <div>
+                <label class="block text-xs font-bold text-sky-400 mb-1">
+                  <i class="fa-solid fa-plus-circle mr-1"></i> 1. New Job Note Created (Intake SMS Template)
+                </label>
+                <textarea id="setting-sms-template-intake" rows="2"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-rose-400 mb-1">
+                  <i class="fa-solid fa-rotate-left mr-1"></i> 2. Status Updated to "Returns" (Return SMS Template)
+                </label>
+                <textarea id="setting-sms-template-returns" rows="2"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+              </div>
+
+              <div>
+                <label class="block text-xs font-bold text-emerald-400 mb-1">
+                  <i class="fa-solid fa-circle-check mr-1"></i> 3. Status Updated to "Completed" (Completion & Pickup
+                  SMS Template)
+                </label>
+                <textarea id="setting-sms-template-completed" rows="2"
+                  class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-xs text-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+              </div>
+            </div>
+
+            <div class="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+              <button type="button" onclick="SettingsModule.sendTestSms()"
+                class="px-4 py-2 bg-slate-800 hover:bg-slate-750 text-emerald-400 border border-slate-700 font-bold text-xs rounded-xl transition-colors flex items-center gap-1.5">
+                <i class="fa-solid fa-paper-plane"></i> Send Test SMS
+              </button>
+              <button type="submit"
+                class="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md transition-colors">
+                Save SMS Notification Settings
+              </button>
+            </div>
+          </form>
+
+          <!-- Firebase account -->
+          <div class="bg-slate-850 p-5 rounded-2xl border border-indigo-900/60 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                <i class="fa-solid fa-cloud text-amber-400"></i> Firebase Shop Account
+              </h3>
+              <p class="text-[11px] text-slate-400 mt-0.5">All data is saved directly to Firebase. Signed in as
+                <span id="firebase-user-email" class="font-mono text-white"></span></p>
+            </div>
+            <button type="button" onclick="FirebaseSyncModule.signOut()"
+              class="px-3.5 py-1.5 bg-slate-800 hover:bg-rose-900 text-xs font-bold text-slate-200 rounded-lg border border-slate-700">
+              Sign Out This Device
+            </button>
+          </div>
+
+          <!-- Database Backup & Restore Card -->
+          <div class="bg-slate-850 p-5 rounded-2xl border border-slate-800 space-y-4">
+            <h3 class="text-sm font-bold text-white border-b border-slate-800 pb-2">Data Backup & Restore</h3>
+            <p class="text-xs text-slate-400">All inventory, sales records, repair jobs, and customers are stored in Firebase. Export regular backups to prevent accidental data loss.</p>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+              <div class="p-4 bg-slate-800 rounded-xl border border-slate-700 flex flex-col justify-between">
+                <div>
+                  <h4 class="text-xs font-bold text-white flex items-center gap-1.5">
+                    <i class="fa-solid fa-file-export text-indigo-400"></i> Export JSON Backup
+                  </h4>
+                  <p class="text-[11px] text-slate-400 mt-1">Download complete database snapshot including all tables as
+                    a JSON file.</p>
+                </div>
+                <button type="button" id="btn-export-backup"
+                  class="mt-4 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2">
+                  <i class="fa-solid fa-download"></i> Download Backup File
+                </button>
+              </div>
+
+              <div class="p-4 bg-slate-800 rounded-xl border border-slate-700 flex flex-col justify-between">
+                <div>
+                  <h4 class="text-xs font-bold text-white flex items-center gap-1.5">
+                    <i class="fa-solid fa-file-import text-emerald-400"></i> Restore from JSON Backup
+                  </h4>
+                  <p class="text-[11px] text-slate-400 mt-1">Upload a previously exported backup file to restore all
+                    store transactions.</p>
+                </div>
+                <div class="mt-4">
+                  <label
+                    class="px-4 py-2 bg-slate-700 hover:bg-slate-650 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer border border-slate-600">
+                    <i class="fa-solid fa-upload"></i> Choose Backup File
+                    <input type="file" id="file-restore-backup" accept=".json" class="hidden" />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Danger Zone / Clean Reset -->
+            <div class="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 class="text-xs font-bold text-rose-400">Database Tools & Wipe</h4>
+                <p class="text-[11px] text-slate-500">Permanently delete records from Firebase, for every device.</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" id="btn-reset-demo-data"
+                  class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-750 text-amber-300 text-xs font-bold rounded-lg border border-slate-700 transition-colors">
+                  <i class="fa-solid fa-broom mr-1"></i> Purge All Records
+                </button>
+                <button type="button" id="btn-clear-all-data"
+                  class="px-3.5 py-1.5 bg-rose-950/80 hover:bg-rose-900 text-rose-300 text-xs font-bold rounded-lg border border-rose-800 transition-colors">
+                  <i class="fa-solid fa-trash-can mr-1"></i> Clear All Data
+                </button>
+              </div>
+            </div>
+          </div>
+          <!-- Card: User Accounts & Role Permissions (Admin Only) -->
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
+            <div class="border-b border-slate-800 pb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                  <i class="fa-solid fa-user-shield text-amber-400"></i> User Accounts & Role Permissions
+                </h3>
+                <p class="text-xs text-slate-400 mt-0.5">Create Admin & Staff accounts. Only <strong>Admin</strong> can view Sales & Reports, Void Bills, or access Store Settings.</p>
+              </div>
+              <div class="flex items-center gap-2 text-[10px]">
+                <span class="px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700 font-bold">ADMIN: Full Access</span>
+                <span class="px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-700 font-bold">USER: POS / Stock / Repairs / GRN / Clients</span>
+              </div>
+            </div>
+
+            <!-- Create New User Form -->
+            <form id="create-user-form" onsubmit="AuthModule.createUser(event)"
+              class="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 mb-1">Display Name *</label>
+                  <input type="text" id="new-user-display-name" required placeholder="e.g. Nimal Cashier"
+                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 mb-1">Username *</label>
+                  <input type="text" id="new-user-username" required placeholder="e.g. nimal"
+                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 mb-1">Password *</label>
+                  <input type="password" id="new-user-password" required minlength="4" placeholder="Min 4 characters"
+                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-300 mb-1">Role *</label>
+                  <select id="new-user-role" onchange="AuthModule.onNewUserRoleChange()"
+                    class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <option value="user">User (Custom Priorities)</option>
+                    <option value="admin">Admin (Full Access)</option>
+                  </select>
+                </div>
+                <div class="flex items-end">
+                  <button type="submit"
+                    class="w-full px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-lg shadow flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-user-plus"></i> Create User
+                  </button>
+                </div>
+              </div>
+
+              <!-- Select Priorities / Permissions -->
+              <div class="pt-3 border-t border-slate-800">
+                <div class="text-[11px] font-semibold text-slate-300 mb-2 flex items-center gap-1.5">
+                  <i class="fa-solid fa-shield-halved text-sky-400"></i> Select Priorities / Access Permissions for User:
+                </div>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-indigo-500/60">
+                    <input type="checkbox" id="new-perm-pos" checked class="rounded text-indigo-500" />
+                    <span class="text-slate-200">Invoice (POS)</span>
+                  </label>
+                  <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-indigo-500/60">
+                    <input type="checkbox" id="new-perm-inventory" checked class="rounded text-indigo-500" />
+                    <span class="text-slate-200">Inventory & Stock</span>
+                  </label>
+                  <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-indigo-500/60">
+                    <input type="checkbox" id="new-perm-repairs" checked class="rounded text-indigo-500" />
+                    <span class="text-slate-200">Repair Center</span>
+                  </label>
+                  <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-indigo-500/60">
+                    <input type="checkbox" id="new-perm-purchases" checked class="rounded text-indigo-500" />
+                    <span class="text-slate-200">GRN (Add Stock)</span>
+                  </label>
+                  <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-indigo-500/60">
+                    <input type="checkbox" id="new-perm-customers" checked class="rounded text-indigo-500" />
+                    <span class="text-slate-200">Customers & Credit</span>
+                  </label>
+                  <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-amber-500/60">
+                    <input type="checkbox" id="new-perm-reports" class="rounded text-amber-500" />
+                    <span class="text-amber-200">Sales & Reports</span>
+                  </label>
+                  <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-rose-500/60">
+                    <input type="checkbox" id="new-perm-voidBills" class="rounded text-rose-500" />
+                    <span class="text-rose-200">Void Bills</span>
+                  </label>
+                  <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-900 border border-slate-800 cursor-pointer hover:border-amber-500/60">
+                    <input type="checkbox" id="new-perm-settings" class="rounded text-amber-500" />
+                    <span class="text-amber-200">Settings & Users</span>
+                  </label>
+                </div>
+              </div>
+            </form>
+
+            <!-- Existing Users Table -->
+            <div class="overflow-x-auto border border-slate-800 rounded-xl">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="bg-slate-850 border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-400">
+                    <th class="py-2.5 px-3">Display Name</th>
+                    <th class="py-2.5 px-3">Username</th>
+                    <th class="py-2.5 px-3">Role</th>
+                    <th class="py-2.5 px-3">Priorities</th>
+                    <th class="py-2.5 px-3">Status</th>
+                    <th class="py-2.5 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="users-management-table-body">
+                  <!-- Rendered dynamically -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Mobile Bottom Navigation Bar (Visible only on phones/small tablets < 768px) -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-30 bg-slate-900/95 backdrop-blur border-t border-slate-800 flex items-center justify-around px-1 py-1 select-none">
+    <button data-tab-target="pos" class="flex-1 flex flex-col items-center justify-center py-1.5 rounded-lg text-[10px] font-semibold text-slate-400 transition-colors">
+      <i class="fa-solid fa-cash-register text-sm mb-0.5"></i>
+      <span>Invoice</span>
+    </button>
+    <button data-tab-target="inventory" class="flex-1 flex flex-col items-center justify-center py-1.5 rounded-lg text-[10px] font-semibold text-slate-400 transition-colors">
+      <i class="fa-solid fa-boxes-stacked text-sm mb-0.5"></i>
+      <span>Stock</span>
+    </button>
+    <button data-tab-target="repairs" class="flex-1 flex flex-col items-center justify-center py-1.5 rounded-lg text-[10px] font-semibold text-slate-400 transition-colors">
+      <i class="fa-solid fa-screwdriver-wrench text-sm mb-0.5"></i>
+      <span>Repairs</span>
+    </button>
+    <button data-tab-target="purchases" class="flex-1 flex flex-col items-center justify-center py-1.5 rounded-lg text-[10px] font-semibold text-slate-400 transition-colors">
+      <i class="fa-solid fa-truck-ramp-box text-sm mb-0.5"></i>
+      <span>GRN</span>
+    </button>
+    <button data-tab-target="customers" class="flex-1 flex flex-col items-center justify-center py-1.5 rounded-lg text-[10px] font-semibold text-slate-400 transition-colors">
+      <i class="fa-solid fa-users text-sm mb-0.5"></i>
+      <span>Clients</span>
+    </button>
+    <button data-tab-target="reports" class="flex-1 flex flex-col items-center justify-center py-1.5 rounded-lg text-[10px] font-semibold text-slate-400 transition-colors">
+      <i class="fa-solid fa-chart-line text-sm mb-0.5"></i>
+      <span>Reports</span>
+    </button>
+    <button data-tab-target="settings" class="flex-1 flex flex-col items-center justify-center py-1.5 rounded-lg text-[10px] font-semibold text-slate-400 transition-colors">
+      <i class="fa-solid fa-sliders text-sm mb-0.5"></i>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <!-- ======================================================================
+       MODALS LAYER
+       ====================================================================== -->
+
+  <!-- Modal 1: Serial / IMEI Picker Modal for POS -->
+  <div id="modal-serial-picker"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div
+      class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl flex flex-col max-h-[85vh]">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-barcode text-indigo-400"></i> Select Serial / IMEI Numbers
+          </h3>
+          <p id="serial-picker-product-name" class="text-xs text-slate-400 mt-0.5 font-medium"></p>
+        </div>
+        <button onclick="App.closeModal('modal-serial-picker')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <p class="text-xs text-slate-400 mb-2">Check the exact IMEI(s) being sold. Cart quantity will automatically match
+        the number of selected serials.</p>
+
+      <div id="serial-picker-list" class="flex-1 overflow-y-auto space-y-2 pr-1 min-h-[160px] my-2">
+        <!-- Rendered dynamically -->
+      </div>
+
+      <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+        <button type="button" onclick="App.closeModal('modal-serial-picker')"
+          class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+          Cancel
+        </button>
+        <button type="button" onclick="PosModule.confirmSerialSelection()"
+          class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow">
+          Confirm Selection
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: View IMEIs in Stock (from Inventory) -->
+  <div id="modal-view-serials"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 id="view-serials-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-barcode text-indigo-400"></i> Available IMEIs
+        </h3>
+        <button onclick="App.closeModal('modal-view-serials')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+      <div id="view-serials-list">
+        <!-- List rendered via JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Quick Add Customer (from POS) -->
+  <div id="modal-quick-customer"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-user-plus text-indigo-400"></i> Register New Customer
+        </h3>
+        <button onclick="App.closeModal('modal-quick-customer')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form id="quick-customer-form" onsubmit="PosModule.saveQuickCustomer(event)" class="space-y-3">
+        <input type="hidden" id="quick-cust-id" />
+        <div>
+          <label class="block text-xs text-slate-300 font-medium mb-1">Full Name *</label>
+          <input type="text" id="quick-cust-name" required placeholder="e.g. John Doe"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 font-medium mb-1">Mobile Number (Customer ID · 10 digits) *</label>
+          <input type="tel" id="quick-cust-phone" required maxlength="10" minlength="10" pattern="[0-9]{10}" inputmode="numeric"
+            placeholder="e.g. 0771234567 (10 digits)"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 font-medium mb-1">Email (Optional)</label>
+          <input type="email" id="quick-cust-email" placeholder="customer@domain.com"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-300 font-medium mb-1">Address (Optional)</label>
+          <input type="text" id="quick-cust-address" placeholder="Street, City"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+          <button type="button" onclick="App.closeModal('modal-quick-customer')"
+            class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow">
+            Save & Select
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 4: Checkout & Payment Modal -->
+  <div id="modal-checkout" class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-lg p-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-credit-card text-emerald-400"></i> Checkout & Complete Sale
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Select payment method and confirm billing.</p>
+        </div>
+        <button onclick="App.closeModal('modal-checkout')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <!-- Grand Total Display -->
+      <div class="p-4 bg-slate-850 rounded-xl border border-slate-800 text-center mb-4">
+        <span class="text-xs uppercase tracking-wider text-slate-400 font-bold">Total Amount Due</span>
+        <div id="checkout-modal-grand-total" class="text-3xl font-extrabold text-emerald-400 font-mono mt-1">LKR 0.00
+        </div>
+      </div>
+
+      <!-- Payment Method Selection Tabs -->
+      <div class="mb-4">
+        <label class="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Payment Method</label>
+        <div class="grid grid-cols-3 gap-2">
+          <label
+            class="flex flex-col items-center justify-center p-3 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-750 cursor-pointer text-center transition-all has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-950/40">
+            <input type="radio" name="payment_method" value="Cash" checked class="hidden" />
+            <i class="fa-solid fa-money-bill-1-wave text-emerald-400 text-base mb-1"></i>
+            <span class="text-xs font-bold text-white">Cash</span>
+          </label>
+          <label
+            class="flex flex-col items-center justify-center p-3 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-750 cursor-pointer text-center transition-all has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-950/40">
+            <input type="radio" name="payment_method" value="Card" class="hidden" />
+            <i class="fa-solid fa-credit-card text-sky-400 text-base mb-1"></i>
+            <span class="text-xs font-bold text-white">Card</span>
+          </label>
+          <label
+            class="flex flex-col items-center justify-center p-3 rounded-xl border border-slate-700 bg-slate-800/80 hover:bg-slate-750 cursor-pointer text-center transition-all has-[:checked]:border-indigo-500 has-[:checked]:bg-indigo-950/40">
+            <input type="radio" name="payment_method" value="Credit" class="hidden" />
+            <i class="fa-solid fa-hand-holding-dollar text-rose-400 text-base mb-1"></i>
+            <span class="text-xs font-bold text-white">Credit</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Credit Due Date (Conditional) -->
+      <div class="space-y-3 mb-4">
+        <div id="checkout-credit-due-container"
+          class="hidden p-3 bg-amber-950/30 border border-amber-900/50 rounded-xl space-y-2">
+          <span class="text-xs text-amber-300 font-bold flex items-center gap-1.5">
+            <i class="fa-solid fa-calendar-day"></i> Credit Sale Repayment Due Date:
+          </span>
+          <input type="date" id="checkout-due-date"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none" />
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+        <button type="button" onclick="App.closeModal('modal-checkout')"
+          class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+          Back to Cart
+        </button>
+        <button type="button" onclick="PosModule.confirmCheckout()"
+          class="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow-lg transition-all flex items-center gap-1.5">
+          <i class="fa-solid fa-check"></i> Complete & Print
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 5: Receipt Preview & Printing Modal -->
+  <div id="modal-receipt" class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div
+      class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-xl p-5 shadow-2xl flex flex-col max-h-[92vh]">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3 mb-3">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-receipt text-indigo-400"></i> Invoice Receipt (A5)
+        </h3>
+        <div class="flex items-center gap-2">
+          <!-- Toggle Format -->
+          <div class="flex bg-slate-800 rounded-lg p-0.5 border border-slate-700 text-xs">
+            <button onclick="PosModule.renderReceiptPreview('a5')"
+              class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white font-medium">A5 Size</button>
+            <button onclick="PosModule.renderReceiptPreview('thermal')"
+              class="px-2.5 py-1 rounded-md text-slate-300 hover:text-white font-medium">Thermal 80mm</button>
+          </div>
+          <button onclick="App.closeModal('modal-receipt')" class="text-slate-400 hover:text-white p-1">
+            <i class="fa-solid fa-times"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Preview container -->
+      <div id="receipt-modal-content"
+        class="flex-1 overflow-y-auto overflow-x-auto p-2 my-2 bg-slate-950 rounded-xl border border-slate-800">
+        <!-- Rendered via JS -->
+      </div>
+
+      <div class="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <button type="button" id="receipt-void-btn"
+          onclick="PosModule.openVoidModal(PosModule.activeReceiptSale?.invoiceNumber)"
+          class="hidden px-3 sm:px-4 py-2 bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-700 text-xs font-bold rounded-xl flex items-center gap-1.5">
+          <i class="fa-solid fa-ban"></i> Void Bill
+        </button>
+        <div class="flex flex-wrap items-center gap-2 ml-auto">
+          <button type="button" onclick="App.closeModal('modal-receipt')"
+            class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+            Close
+          </button>
+          <button type="button" onclick="PosModule.printActiveReceipt('thermal')"
+            class="px-4 py-2 bg-slate-800 hover:bg-slate-750 text-indigo-300 border border-slate-700 text-xs font-bold rounded-xl flex items-center gap-1.5">
+            <i class="fa-solid fa-print"></i> Thermal 80mm
+          </button>
+          <button type="button" onclick="PosModule.printActiveReceipt('a5')"
+            class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow">
+            <i class="fa-solid fa-print"></i> Print A5 Bill
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 6: Add / Edit Inventory Item -->
+  <div id="modal-product" class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div
+      class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-lg p-5 shadow-2xl flex flex-col max-h-[88vh]">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 id="product-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-box text-indigo-400"></i> Add New Item
+        </h3>
+        <button onclick="App.closeModal('modal-product')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form id="product-form" onsubmit="InventoryModule.saveProduct(event)" class="space-y-3 overflow-y-auto pr-1">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Item Code (Unique) *</label>
+            <input type="text" id="prod-item-code" required placeholder="e.g. ITM-1001"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-indigo-400 font-mono font-bold uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-slate-300 mb-1">Item Description / Name *</label>
+            <input type="text" id="prod-name" required placeholder="e.g. iPhone 15 Pro Max 256GB"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Category *</label>
+          <select id="prod-category"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="Phone">Phone</option>
+            <option value="Accessory">Accessory</option>
+            <option value="Spare Part">Spare Part</option>
+          </select>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Buying / Cost Price (LKR)</label>
+            <input type="number" step="0.01" min="0" id="prod-buy-price" required placeholder="0.00"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Selling / Retail Price (LKR) *</label>
+            <input type="number" step="0.01" min="0" id="prod-sell-price" required placeholder="0.00"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono" />
+          </div>
+        </div>
+
+        <!-- Serial / IMEI Tracking Toggle -->
+        <div class="p-3 bg-slate-850 rounded-xl border border-slate-800">
+          <label class="flex items-center gap-3 cursor-pointer">
+            <input type="checkbox" id="prod-has-serial"
+              class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 bg-slate-900 border-slate-600" />
+            <div>
+              <span class="text-xs font-bold text-white flex items-center gap-1.5">
+                <i class="fa-solid fa-barcode text-indigo-400"></i> Track Serial Numbers / IMEIs
+              </span>
+              <p class="text-[11px] text-slate-400">Required for Mobile Phones and serialized electronics. IMEIs are added when receiving stock via GRN.</p>
+            </div>
+          </label>
+        </div>
+
+        <div class="flex items-center gap-2 p-2.5 bg-indigo-950/40 border border-indigo-800/50 rounded-xl text-[11px] text-indigo-200">
+          <i class="fa-solid fa-circle-info text-indigo-400 shrink-0"></i>
+          <span>New items are created with <strong>0 stock</strong>. Use the <strong>GRN (Add Stock)</strong> section to add stock quantities and IMEIs.</span>
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+          <button type="button" onclick="App.closeModal('modal-product')"
+            class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow">
+            Save Product
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 7: New Repair Job Intake -->
+  <div id="modal-new-job" class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div
+      class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-lg p-5 shadow-2xl flex flex-col max-h-[90vh]">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-wrench text-indigo-400"></i> New Repair Job Intake
+        </h3>
+        <button onclick="App.closeModal('modal-new-job')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form id="new-job-form" onsubmit="RepairsModule.saveNewJob(event)" class="space-y-3 overflow-y-auto pr-1">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Job ID (Auto)</label>
+            <input type="text" id="job-id-input" readonly
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-indigo-400 font-mono font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Initial Status</label>
+            <select id="job-initial-status" onchange="RepairsModule.toggleNewJobReturnReason()"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <option value="Ongoing">Ongoing (Diagnosing / In Repair)</option>
+              <option value="Returns">Returns</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="new-job-return-reason-box" class="hidden p-3 bg-rose-950/30 border border-rose-800/60 rounded-xl">
+          <label class="block text-xs font-bold text-rose-300 mb-1">
+            <i class="fa-solid fa-rotate-left mr-1"></i> Reason for Return *
+          </label>
+          <input type="text" id="job-return-reason"
+            placeholder="e.g. Touch issue re-appeared, battery still draining..."
+            class="w-full bg-slate-800 border border-rose-700/70 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-rose-500" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">
+              Customer Mobile No. (10 digits) *
+            </label>
+            <div class="relative">
+              <i class="fa-solid fa-phone absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input type="tel" id="job-customer-phone" required maxlength="10" minlength="10" pattern="[0-9]{10}" inputmode="numeric"
+                placeholder="e.g. 0771234567 (10 digits)"
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div id="job-customer-status-badge" class="mt-1 text-[11px] min-h-[16px]"></div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">
+              Customer Full Name *
+            </label>
+            <div class="relative">
+              <i class="fa-solid fa-user absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input type="text" id="job-customer-name" required placeholder="e.g. John Doe"
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Device Model *</label>
+            <input type="text" id="job-device-model" required placeholder="e.g. iPhone 14 Pro / Samsung S23"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Device Serial / IMEI</label>
+            <input type="text" id="job-imei-serial" placeholder="15-digit IMEI"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Reported Defects / Issues *</label>
+          <textarea id="job-defects" required rows="2"
+            placeholder="e.g. Broken display, touch flickering, battery drains fast..."
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Estimated Cost (LKR)</label>
+            <input type="number" step="0.01" min="0" id="job-est-cost" placeholder="0.00"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Advance Paid (LKR)</label>
+            <input type="number" step="0.01" min="0" id="job-advance-paid" placeholder="0.00"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Assigned Technician</label>
+            <input type="text" id="job-technician" placeholder="e.g. Marcus / Sarah"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Physical Condition / Passcode Notes</label>
+          <input type="text" id="job-intake-notes" placeholder="e.g. Scratches on back glass, PIN: 1234"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+          <button type="button" onclick="App.closeModal('modal-new-job')"
+            class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5">
+            <i class="fa-solid fa-print"></i> Create & Print Claim Slip
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 8: Edit Repair Job & Add Parts Used -->
+  <div id="modal-edit-job" class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div
+      class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-lg p-5 shadow-2xl flex flex-col max-h-[90vh]">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 id="edit-job-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-pen-to-square text-amber-400"></i> Update Repair Ticket
+        </h3>
+        <button onclick="App.closeModal('modal-edit-job')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form onsubmit="RepairsModule.saveJobUpdate(event)" class="space-y-4 overflow-y-auto pr-1">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Status</label>
+            <select id="edit-job-status" onchange="RepairsModule.toggleEditJobReturnReason()"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none">
+              <option value="Ongoing">Ongoing (Diagnosing / In Repair)</option>
+              <option value="Returns">Returns</option>
+              <option value="Completed">Completed (Ready for Pickup)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Technician</label>
+            <input type="text" id="edit-job-technician"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none" />
+          </div>
+        </div>
+
+        <div id="edit-job-return-reason-box" class="hidden p-3 bg-rose-950/30 border border-rose-800/60 rounded-xl">
+          <label class="block text-xs font-bold text-rose-300 mb-1">
+            <i class="fa-solid fa-rotate-left mr-1"></i> Reason for Return *
+          </label>
+          <input type="text" id="edit-job-return-reason" placeholder="Enter reason for return..."
+            class="w-full bg-slate-800 border border-rose-700/70 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-rose-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Estimated Cost (LKR)</label>
+            <input type="number" step="0.01" id="edit-job-est-cost"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Advance Paid (LKR)</label>
+            <input type="number" step="0.01" id="edit-job-advance-paid"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Technician Notes & Progress</label>
+          <textarea id="edit-job-notes" rows="2"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-xs text-white focus:outline-none"></textarea>
+        </div>
+
+        <!-- Spare Parts Section -->
+        <div class="p-3.5 bg-slate-850 rounded-xl border border-slate-800 space-y-2">
+          <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider flex items-center justify-between">
+            <span>Spare Parts Used</span>
+            <span class="text-[10px] text-slate-500 font-normal">Deducted from inventory on final invoice</span>
+          </h4>
+
+          <div class="flex items-center gap-2">
+            <select id="edit-job-add-part-select"
+              class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none">
+              <!-- Rendered via JS -->
+            </select>
+            <button type="button" onclick="RepairsModule.addPartToJob()"
+              class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold whitespace-nowrap">
+              + Add Part
+            </button>
+          </div>
+
+          <div id="edit-job-parts-list" class="space-y-1.5 pt-1">
+            <!-- Parts rendered via JS -->
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+          <button type="button" onclick="App.closeModal('modal-edit-job')"
+            class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow">
+            Save Updates
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 9: Final Repair Invoicing & Completion -->
+  <div id="modal-final-invoice"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl flex flex-col">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-file-invoice-dollar text-emerald-400"></i> Final Repair Billing
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Job: <span id="final-invoice-job-id"
+              class="font-mono text-indigo-400 font-bold"></span></p>
+        </div>
+        <button onclick="App.closeModal('modal-final-invoice')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3 text-xs mb-3">
+        <div class="p-2.5 bg-slate-850 rounded-xl border border-slate-800 space-y-1">
+          <div class="flex justify-between">
+            <span class="text-slate-400">Device:</span>
+            <span id="final-invoice-device" class="font-medium text-slate-200"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Customer:</span>
+            <span id="final-invoice-customer" class="font-medium text-slate-200"></span>
+          </div>
+        </div>
+
+        <!-- Parts Breakdown -->
+        <div class="p-3 bg-slate-850 rounded-xl border border-slate-800">
+          <h5 class="font-bold text-slate-400 uppercase text-[10px] mb-1">Spare Parts Used</h5>
+          <div id="final-invoice-parts" class="space-y-1 divide-y divide-slate-800"></div>
+          <div class="flex justify-between font-bold pt-2 border-t border-slate-800 mt-2">
+            <span>Parts Subtotal:</span>
+            <span id="final-invoice-parts-total" class="font-mono text-white">LKR 0.00</span>
+          </div>
+        </div>
+
+        <!-- Labor Input -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Repair Labor Fee (LKR)</label>
+            <input type="number" step="0.01" min="0" id="final-invoice-labor"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-mono focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Payment Method</label>
+            <select id="final-invoice-payment-method"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none">
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+              <option value="Bank Transfer">Bank Transfer / UPI</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Warranty Period (Days)</label>
+            <input type="number" id="final-invoice-warranty-days" value="90"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-mono focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-medium text-slate-300 mb-1">Advance Deducted</label>
+            <div id="final-invoice-advance"
+              class="px-3 py-1.5 bg-slate-800 rounded-xl text-emerald-400 font-mono font-bold">LKR 0.00</div>
+          </div>
+        </div>
+
+        <!-- Total & Balance Due -->
+        <div class="p-3 bg-slate-850 rounded-xl border border-slate-800 space-y-1">
+          <div class="flex justify-between text-slate-300">
+            <span>Total Repair Cost:</span>
+            <span id="final-invoice-total" class="font-mono font-bold text-white">LKR 0.00</span>
+          </div>
+          <div class="flex justify-between text-base font-extrabold text-emerald-400 pt-1 border-t border-slate-800">
+            <span>Net Balance Due:</span>
+            <span id="final-invoice-balance" class="font-mono">LKR 0.00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+        <button type="button" onclick="App.closeModal('modal-final-invoice')"
+          class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+          Cancel
+        </button>
+        <button type="button" onclick="RepairsModule.confirmFinalRepairInvoice()"
+          class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5">
+          <i class="fa-solid fa-check"></i> Bill & Print Warranty
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 9B: Ask Return Reason Modal -->
+  <div id="modal-return-reason"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-rose-800/70 rounded-2xl w-full max-w-md p-5 shadow-2xl flex flex-col max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-rotate-left text-rose-400"></i> Move Repair to Returns
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Job: <span id="return-modal-job-info"
+              class="font-mono text-rose-300 font-bold"></span></p>
+        </div>
+        <button onclick="App.closeModal('modal-return-reason')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form onsubmit="RepairsModule.confirmMoveToReturns(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-rose-300 mb-1">Reason for Return *</label>
+          <textarea id="return-modal-reason-input" required rows="3"
+            placeholder="Describe why this device is being added to the Return list (this will be included on the Return Note receipt and Direct SMS)..."
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl p-3 text-xs text-white focus:outline-none focus:ring-2 focus:ring-rose-500"></textarea>
+        </div>
+
+        <label class="flex items-center gap-2 cursor-pointer text-xs text-slate-300 pt-1">
+          <input type="checkbox" id="return-modal-print-slip" checked
+            class="w-4 h-4 rounded text-rose-600 focus:ring-rose-500 bg-slate-900 border-slate-600" />
+          <span>Open & Preview Return Note Receipt after saving</span>
+        </label>
+
+        <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+          <button type="button" onclick="App.closeModal('modal-return-reason')"
+            class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-5 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl shadow flex items-center gap-1.5">
+            <i class="fa-solid fa-rotate-left"></i> Confirm Return & Send SMS
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 10: New GRN (Goods Received Note — Add Stock) -->
+  <div id="modal-new-purchase"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div
+      class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-2xl p-5 shadow-2xl flex flex-col max-h-[90vh]">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-truck-ramp-box text-indigo-400"></i> New GRN — Add Stock
+        </h3>
+        <button onclick="App.closeModal('modal-new-purchase')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form id="new-purchase-form" onsubmit="PurchasesModule.savePurchase(event)" class="space-y-4 overflow-y-auto pr-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">GRN Number</label>
+            <input type="text" id="po-id-input" readonly
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-indigo-400 font-mono font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">GRN Date *</label>
+            <input type="date" id="po-date-input" required
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Supplier *</label>
+            <div class="flex items-center gap-1.5">
+              <select id="po-supplier-select" required
+                class="flex-1 min-w-0 bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                <!-- Rendered via JS -->
+              </select>
+              <button type="button" onclick="PurchasesModule.openNewSupplierModal()"
+                class="px-2.5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold whitespace-nowrap shrink-0"
+                title="Add New Supplier">
+                + New
+              </button>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Invoice Number</label>
+            <input type="text" id="po-supplier-bill" placeholder="e.g. INV-8821"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <!-- Line Item Adder Box -->
+        <div class="p-3.5 bg-slate-850 rounded-xl border border-slate-800 space-y-3">
+          <h4 class="text-xs font-bold text-slate-300 uppercase tracking-wider">Add Items to GRN</h4>
+
+          <!-- Search Item by Code or Description -->
+          <div class="relative">
+            <label class="block text-[11px] text-slate-400 mb-1">Search by Item Code or Item Description</label>
+            <div class="relative">
+              <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+              <input type="text" id="po-item-search-input" autocomplete="off"
+                placeholder="Type Item Code (e.g. ITM-1001) or Description..."
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <div id="po-item-search-dropdown"
+              class="hidden absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-30 divide-y divide-slate-800">
+              <!-- Live results rendered via JS -->
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] text-slate-400 mb-1">Selected Item *</label>
+              <select id="po-item-product-select"
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none">
+                <!-- Rendered via JS -->
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Buy Price (Cost) *</label>
+              <input type="number" step="0.01" min="0" id="po-item-cost" placeholder="0.00"
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Sell Price</label>
+              <input type="number" step="0.01" min="0" id="po-item-sell" placeholder="0.00"
+                class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none" />
+            </div>
+          </div>
+
+          <!-- Quantity / Serials Input for Phones -->
+          <div class="flex flex-col sm:flex-row gap-3 items-end">
+            <div id="po-item-serials-container" class="hidden flex-1 w-full">
+              <label class="block text-[11px] text-indigo-400 font-semibold mb-1">New Serial Numbers / IMEIs (One per
+                line or comma separated):</label>
+              <textarea id="po-item-serials" rows="2" placeholder="358923091234564&#10;358923091234565"
+                class="w-full bg-slate-900 border border-slate-600 rounded-xl p-2 text-xs font-mono text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+            <div class="w-full sm:w-36">
+              <label class="block text-[11px] text-slate-300 font-medium mb-1">Stock-In Quantity *</label>
+              <input type="text" inputmode="numeric" pattern="[0-9]*" id="po-item-qty" value="1" placeholder="Enter Qty"
+                style="color: #ffffff !important; background-color: #1e293b !important; -webkit-text-fill-color: #ffffff !important;"
+                class="w-full bg-slate-800 border border-slate-600 rounded-xl px-3 py-2 text-sm text-white placeholder-slate-400 font-mono font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            </div>
+            <button type="button" onclick="PurchasesModule.addItemToPurchase()"
+              class="w-full sm:w-auto px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold whitespace-nowrap shadow">
+              + Add Item Line
+            </button>
+          </div>
+        </div>
+
+        <!-- Line Items Table -->
+        <div class="border border-slate-800 rounded-xl overflow-x-auto">
+          <table class="w-full text-left text-xs min-w-[460px]">
+            <thead class="bg-slate-850 border-b border-slate-800 text-slate-400 uppercase font-semibold text-[11px]">
+              <tr>
+                <th class="py-2.5 px-3">Item</th>
+                <th class="py-2.5 px-3 text-center">Qty</th>
+                <th class="py-2.5 px-3 text-right">Unit Cost</th>
+                <th class="py-2.5 px-3 text-right">Total</th>
+                <th class="py-2.5 px-3 text-right"></th>
+              </tr>
+            </thead>
+            <tbody id="po-items-table-body" class="divide-y divide-slate-800">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+
+        <div class="flex items-center justify-between pt-2">
+          <div class="text-xs text-slate-400">Total Purchase Cost: <span id="po-total-cost-display"
+              class="text-base font-extrabold text-emerald-400 font-mono ml-1">LKR 0.00</span></div>
+          <div class="flex gap-2">
+            <button type="button" onclick="App.closeModal('modal-new-purchase')"
+              class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+              Cancel
+            </button>
+            <button type="submit"
+              class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow">
+              Confirm GRN &amp; Add Stock
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 10B: Add New Supplier (from GRN) -->
+  <div id="modal-new-supplier"
+    class="app-modal fixed inset-0 z-[60] hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-building text-indigo-400"></i> Add New Supplier
+        </h3>
+        <button type="button" onclick="App.closeModal('modal-new-supplier')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form id="new-supplier-form" onsubmit="PurchasesModule.saveNewSupplier(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Supplier Name *</label>
+          <input type="text" id="sup-form-name" required placeholder="e.g. Apex Mobile Wholesale"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Telephone Number (10 digits) *</label>
+          <input type="tel" id="sup-form-phone" required maxlength="10" minlength="10" pattern="[0-9]{10}" inputmode="numeric"
+            placeholder="e.g. 0771234567 (10 digits)"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Address</label>
+          <textarea id="sup-form-address" rows="2" placeholder="Supplier address, city"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+          <button type="button" onclick="App.closeModal('modal-new-supplier')"
+            class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow">
+            Save &amp; Add to GRN
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 11: View Purchase Details -->
+  <div id="modal-view-purchase"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-lg p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 id="view-purchase-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-truck-ramp-box text-indigo-400"></i> Stock-In Bill
+        </h3>
+        <button onclick="App.closeModal('modal-view-purchase')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+      <div id="view-purchase-content">
+        <!-- Rendered via JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 12: Add / Edit Customer -->
+  <div id="modal-customer" class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 id="customer-modal-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-user text-indigo-400"></i> Customer Profile
+        </h3>
+        <button onclick="App.closeModal('modal-customer')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form id="customer-form" onsubmit="CustomersModule.saveCustomer(event)" class="space-y-3">
+        <input type="hidden" id="cust-form-id" />
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Customer Full Name *</label>
+          <input type="text" id="cust-form-name" required placeholder="e.g. Robert Williams"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Mobile Number (Customer ID · 10 digits) *</label>
+          <input type="tel" id="cust-form-phone" required maxlength="10" minlength="10" pattern="[0-9]{10}" inputmode="numeric"
+            placeholder="e.g. 0771234567 (10 digits)"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Email</label>
+          <input type="email" id="cust-form-email" placeholder="customer@email.com"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Address</label>
+          <input type="text" id="cust-form-address" placeholder="Address, City"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+          <button type="button" onclick="App.closeModal('modal-customer')"
+            class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-5 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl shadow">
+            Save Customer
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 13: Customer Full History Profile -->
+  <div id="modal-cust-profile"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div
+      class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-lg p-5 shadow-2xl flex flex-col max-h-[85vh]">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 id="cust-profile-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-address-card text-indigo-400"></i> Customer Profile
+        </h3>
+        <button onclick="App.closeModal('modal-cust-profile')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+      <div id="cust-profile-content" class="overflow-y-auto pr-1">
+        <!-- Rendered via JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 14: Receive Credit Payment -->
+  <div id="modal-receive-credit-payment"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-hand-holding-dollar text-emerald-400"></i> Receive Credit Payment
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">Invoice: <span id="credit-pay-invoice"
+              class="font-mono text-indigo-400 font-bold"></span></p>
+        </div>
+        <button onclick="App.closeModal('modal-receive-credit-payment')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form onsubmit="CustomersModule.confirmReceivePayment(event)" class="space-y-3">
+        <div class="p-3 bg-slate-850 rounded-xl border border-slate-800 space-y-1 text-xs">
+          <div class="flex justify-between">
+            <span class="text-slate-400">Customer:</span>
+            <span id="credit-pay-customer" class="font-bold text-white"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Total Invoice Amount:</span>
+            <span id="credit-pay-total" class="font-mono text-slate-200"></span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-slate-400">Paid So Far:</span>
+            <span id="credit-pay-paid" class="font-mono text-emerald-400"></span>
+          </div>
+          <div class="flex justify-between font-bold text-sm text-rose-400 pt-1 border-t border-slate-800">
+            <span>Remaining Balance Due:</span>
+            <span id="credit-pay-balance" class="font-mono"></span>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1">Payment Amount to Receive (LKR) *</label>
+          <input type="number" step="0.01" min="0.01" id="credit-pay-amount" required
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white font-mono font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Payment Method</label>
+            <select id="credit-pay-method"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none">
+              <option value="Cash">Cash</option>
+              <option value="Card">Card</option>
+              <option value="Bank Transfer">Bank Transfer / UPI</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Notes / Reference</label>
+            <input type="text" id="credit-pay-note" placeholder="e.g. Partial cash settlement"
+              class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none" />
+          </div>
+        </div>
+
+        <div class="pt-3 border-t border-slate-800 flex justify-end gap-2">
+          <button type="button" onclick="App.closeModal('modal-receive-credit-payment')"
+            class="px-4 py-2 bg-slate-800 text-slate-300 hover:bg-slate-700 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl shadow">
+            Record Payment
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 15: Credit Payment History -->
+  <div id="modal-credit-history"
+    class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 id="credit-history-title" class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-clock-rotate-left text-indigo-400"></i> Payment History
+        </h3>
+        <button onclick="App.closeModal('modal-credit-history')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+      <div id="credit-history-list" class="max-h-72 overflow-y-auto">
+        <!-- Rendered via JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 16: Keyboard Shortcuts (Hotkeys F1) -->
+  <div id="modal-hotkeys" class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-keyboard text-indigo-400"></i> Keyboard Shortcuts
+        </h3>
+        <button onclick="App.closeModal('modal-hotkeys')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+      <div class="space-y-2 text-xs">
+        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800">
+          <span class="text-slate-300">Open Keyboard Shortcuts Help</span>
+          <kbd
+            class="px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-indigo-400 font-mono font-bold">F1</kbd>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800">
+          <span class="text-slate-300">Switch to Invoice</span>
+          <kbd
+            class="px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-indigo-400 font-mono font-bold">F2</kbd>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800">
+          <span class="text-slate-300">Switch to Inventory & Stock Check</span>
+          <kbd
+            class="px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-indigo-400 font-mono font-bold">F3</kbd>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800">
+          <span class="text-slate-300">Switch to Repairs Service Center</span>
+          <kbd
+            class="px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-indigo-400 font-mono font-bold">F4</kbd>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800">
+          <span class="text-slate-300">Register New Customer on the fly (POS)</span>
+          <kbd
+            class="px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-indigo-400 font-mono font-bold">F7</kbd>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800">
+          <span class="text-slate-300">Proceed to Checkout & Pay (POS)</span>
+          <kbd
+            class="px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-indigo-400 font-mono font-bold">F9</kbd>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800">
+          <span class="text-slate-300">Close Open Modal / Dialog</span>
+          <kbd
+            class="px-2 py-0.5 bg-slate-900 border border-slate-700 rounded text-indigo-400 font-mono font-bold">ESC</kbd>
+        </div>
+        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800">
+          <span class="text-slate-300">Fast Barcode / IMEI Scanner</span>
+          <span class="text-slate-400 text-[11px]">Type/Scan in POS search and hit Enter</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 17: Void Invoice Reason Modal -->
+  <div id="modal-void-invoice" class="app-modal fixed inset-0 z-[60] hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-rose-800/80 rounded-2xl w-full max-w-md p-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+        <h3 class="text-sm font-bold text-rose-400 flex items-center gap-2">
+          <i class="fa-solid fa-ban"></i> Void Invoice Bill
+        </h3>
+        <button type="button" onclick="App.closeModal('modal-void-invoice')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <form onsubmit="PosModule.confirmVoidInvoice(event)" class="space-y-4">
+        <div id="void-modal-invoice-info"
+          class="bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs text-slate-300 space-y-1">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div class="bg-rose-950/40 border border-rose-900/70 rounded-xl p-3 text-[11px] text-rose-200 flex items-start gap-2">
+          <i class="fa-solid fa-triangle-exclamation text-rose-400 mt-0.5"></i>
+          <span>Voiding this bill will restore sold item stock/IMEIs back to inventory, cancel any linked credit balance, and exclude this bill from sales totals & profit reports.</span>
+        </div>
+
+        <div class="space-y-1.5">
+          <label for="void-modal-reason-input" class="block text-xs font-semibold text-slate-200">
+            Reason for Voiding <span class="text-rose-400">*</span>
+          </label>
+          <textarea id="void-modal-reason-input" rows="3" required
+            placeholder="Enter reason (e.g., Customer returned item, Wrong price billed, Duplicate invoice)..."
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="App.closeModal('modal-void-invoice')"
+            class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold rounded-xl flex items-center gap-1.5 shadow">
+            <i class="fa-solid fa-ban"></i> Confirm Void Bill
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 18: Change / Reset User Password -->
+  <div id="modal-reset-password" class="app-modal fixed inset-0 z-[70] hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-sm p-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-key text-amber-400"></i> Change Password
+        </h3>
+        <button type="button" onclick="App.closeModal('modal-reset-password')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+      <form onsubmit="AuthModule.confirmResetPassword(event)" class="space-y-4">
+        <div class="text-xs text-slate-300 bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+          Account: <strong id="reset-pw-user-info" class="text-white"></strong>
+        </div>
+        <div>
+          <label for="reset-pw-new-input" class="block text-xs font-semibold text-slate-300 mb-1">New Password (min 4 chars) *</label>
+          <input type="password" id="reset-pw-new-input" required minlength="4" placeholder="Enter new password"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="App.closeModal('modal-reset-password')"
+            class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">
+            Save Password
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 19: Previous Bills Modal (Same Page - POS Tab) -->
+  <div id="modal-previous-bills" class="app-modal fixed inset-0 z-50 hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-4xl p-5 shadow-2xl flex flex-col max-h-[88vh]">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+        <div>
+          <h3 class="text-sm font-bold text-white flex items-center gap-2">
+            <i class="fa-solid fa-clock-rotate-left text-indigo-400"></i> Previous Bills
+          </h3>
+          <p class="text-[11px] text-slate-400 mt-0.5">Search, view, reprint previous invoices right from the Invoice page.</p>
+        </div>
+        <button type="button" onclick="App.closeModal('modal-previous-bills')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+
+      <!-- Search & Filter Bar -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 mb-3">
+        <div class="relative lg:col-span-4">
+          <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+          <input type="text" id="prev-bills-search-input" oninput="PosModule.renderPreviousBillsList()"
+            placeholder="Search Invoice #, Name, Phone, Item..."
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="lg:col-span-3">
+          <input type="text" id="prev-bills-customer-id-input" oninput="PosModule.renderPreviousBillsList()"
+            list="prev-bills-customer-datalist"
+            placeholder="Customer ID / Mobile..."
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-400 font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <datalist id="prev-bills-customer-datalist"></datalist>
+        </div>
+        <div class="lg:col-span-2">
+          <input type="date" id="prev-bills-date-from" onchange="PosModule.renderPreviousBillsList()"
+            title="Filter by Date (From)"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="lg:col-span-2">
+          <input type="date" id="prev-bills-date-to" onchange="PosModule.renderPreviousBillsList()"
+            title="Filter by Date (To)"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex gap-1.5 lg:col-span-1">
+          <select id="prev-bills-status-filter" onchange="PosModule.renderPreviousBillsList()"
+            title="Filter by Status"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-2 py-2 text-[11px] text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="all">All</option>
+            <option value="active">Active</option>
+            <option value="voided">Voided</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex items-center justify-between text-[11px] text-slate-400 mb-2">
+        <span>Tip: Filter by a single date (set From = To), a date range, or Customer ID / Mobile.</span>
+        <button type="button" onclick="PosModule.clearPreviousBillsFilters()"
+          class="text-indigo-400 hover:text-indigo-300 font-semibold flex items-center gap-1">
+          <i class="fa-solid fa-rotate-left text-[10px]"></i> Clear Filters
+        </button>
+      </div>
+
+      <!-- Bills Table -->
+      <div class="flex-1 overflow-auto border border-slate-800 rounded-xl bg-slate-950/50">
+        <table class="w-full text-left border-collapse">
+          <thead class="sticky top-0 bg-slate-850 border-b border-slate-800 text-[10px] uppercase tracking-wider text-slate-400 z-10">
+            <tr>
+              <th class="py-2.5 px-3">Invoice #</th>
+              <th class="py-2.5 px-3">Date</th>
+              <th class="py-2.5 px-3">Customer</th>
+              <th class="py-2.5 px-3">Payment</th>
+              <th class="py-2.5 px-3 text-right">Net Total</th>
+              <th class="py-2.5 px-3 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="prev-bills-table-body">
+            <!-- Rendered via JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pt-3 mt-3 border-t border-slate-800 flex items-center justify-between">
+        <span id="prev-bills-count" class="text-[11px] text-slate-400">0 bill(s)</span>
+        <button type="button" onclick="App.closeModal('modal-previous-bills')"
+          class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 20: Edit User Priorities / Permissions -->
+  <div id="modal-edit-user-permissions" class="app-modal fixed inset-0 z-[70] hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-md p-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-sliders text-sky-400"></i> Edit User Priorities
+        </h3>
+        <button type="button" onclick="App.closeModal('modal-edit-user-permissions')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+      <form onsubmit="AuthModule.confirmEditPermissions(event)" class="space-y-4">
+        <div class="text-xs text-slate-300 bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+          Account: <strong id="edit-perm-user-info" class="text-white"></strong>
+        </div>
+        <div class="grid grid-cols-2 gap-2 text-xs">
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer">
+            <input type="checkbox" id="edit-perm-pos" class="rounded text-indigo-500" />
+            <span class="text-slate-200">Invoice (POS)</span>
+          </label>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer">
+            <input type="checkbox" id="edit-perm-inventory" class="rounded text-indigo-500" />
+            <span class="text-slate-200">Inventory & Stock</span>
+          </label>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer">
+            <input type="checkbox" id="edit-perm-repairs" class="rounded text-indigo-500" />
+            <span class="text-slate-200">Repair Center</span>
+          </label>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer">
+            <input type="checkbox" id="edit-perm-purchases" class="rounded text-indigo-500" />
+            <span class="text-slate-200">GRN (Add Stock)</span>
+          </label>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer">
+            <input type="checkbox" id="edit-perm-customers" class="rounded text-indigo-500" />
+            <span class="text-slate-200">Customers & Credit</span>
+          </label>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer">
+            <input type="checkbox" id="edit-perm-reports" class="rounded text-amber-500" />
+            <span class="text-amber-200">Sales & Reports</span>
+          </label>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer">
+            <input type="checkbox" id="edit-perm-voidBills" class="rounded text-rose-500" />
+            <span class="text-rose-200">Void Bills</span>
+          </label>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-slate-800 border border-slate-700 cursor-pointer">
+            <input type="checkbox" id="edit-perm-settings" class="rounded text-amber-500" />
+            <span class="text-amber-200">Settings & Users</span>
+          </label>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="App.closeModal('modal-edit-user-permissions')"
+            class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">
+            Save Priorities
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 21: Change My Password (Admin & Users) -->
+  <div id="modal-my-password" class="app-modal fixed inset-0 z-[70] hidden items-center justify-center p-4 modal-backdrop">
+    <div class="bg-slate-900 border border-slate-750 rounded-2xl w-full max-w-sm p-5 shadow-2xl">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-4">
+        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-key text-indigo-400"></i> Change My Password
+        </h3>
+        <button type="button" onclick="App.closeModal('modal-my-password')" class="text-slate-400 hover:text-white p-1">
+          <i class="fa-solid fa-times"></i>
+        </button>
+      </div>
+      <form onsubmit="AuthModule.confirmMyPassword(event)" class="space-y-3">
+        <div class="text-xs text-slate-300 bg-slate-950 border border-slate-800 rounded-xl p-2.5">
+          Account: <strong id="my-pw-user-info" class="text-white"></strong>
+        </div>
+        <div>
+          <label for="my-pw-current-input" class="block text-xs font-semibold text-slate-300 mb-1">Current Password *</label>
+          <input type="password" id="my-pw-current-input" required placeholder="Enter current password"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="my-pw-new-input" class="block text-xs font-semibold text-slate-300 mb-1">New Password (min 4 chars) *</label>
+          <input type="password" id="my-pw-new-input" required minlength="4" placeholder="Enter new password"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="my-pw-confirm-input" class="block text-xs font-semibold text-slate-300 mb-1">Confirm New Password *</label>
+          <input type="password" id="my-pw-confirm-input" required minlength="4" placeholder="Re-enter new password"
+            class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="App.closeModal('modal-my-password')"
+            class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl">
+            Cancel
+          </button>
+          <button type="submit"
+            class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-xl">
+            Update Password
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notifications Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+  <!-- Dedicated Print Area (Activated during @media print) -->
+  <div id="print-area" class="hidden print:block"></div>
+
+  <!-- App Modular Scripts (Pure Vanilla Client-side, No Node required!) -->
+  <script src="js/firestore-db.js"></script>
+  <script src="js/db.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/pos.js"></script>
+  <script src="js/inventory.js"></script>
+  <script src="js/repairs.js"></script>
+  <script src="js/purchases.js"></script>
+  <script src="js/customers.js"></script>
+  <script src="js/reports.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/firebase-sync.js"></script>
+
+</body>
+
+</html>
